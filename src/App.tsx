@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { tramerVerileri, type TramerKayit } from "./tramerData"
 
 // ── types ──────────────────────────────────────────────────────────────────
@@ -3261,6 +3261,16 @@ interface FiloUretimKaydi {
   slaKalanDakika?: number
   slaGirisZamani?: string
   sozlesmeDurumu?: string
+  kayitTuru?: "yeni-teklif" | "talep"
+  talepTipi?: string
+  seciliSozlesmeler?: Array<{
+    id: number
+    sozlesmeNo: string
+    sozlesmeAdi: string
+    musteriUnvani: string
+    vknTckn: string
+    brans: string
+  }>
 }
 
 export function hasTeklifCiktisi(kayit?: FiloUretimKaydi | null): boolean {
@@ -3273,6 +3283,11 @@ export function hasTeklifCiktisi(kayit?: FiloUretimKaydi | null): boolean {
     (kayit.ozelIndirim && kayit.ozelIndirim.trim().length > 0 && kayit.ozelIndirim !== "0") ||
     (kayit.araclar && kayit.araclar.some((a) => a.ozelFiyatOrani || (a.sabitPrim && a.sabitPrim !== "0")))
   )
+}
+
+export function isTalepKaydi(kayit?: FiloUretimKaydi | null): boolean {
+  if (!kayit) return false
+  return kayit.kayitTuru === "talep" || kayit.policeTipi === "Talep"
 }
 
 export interface FiloMesajKaydi {
@@ -4237,37 +4252,47 @@ type AcenteEkProps = {
   guncelle: (alan: keyof AcenteSozlesmeEk, v: string) => void
   inputCls: string
   labelCls: string
+  yeniTeklifModu?: boolean
 }
 
-function AcenteTemelBilgiler({ deger, guncelle, inputCls, labelCls }: AcenteEkProps) {
+function AcenteTemelBilgiler({ deger, guncelle, inputCls, labelCls, yeniTeklifModu = false }: AcenteEkProps) {
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <h3 className="mb-4 text-sm font-bold text-gray-800">Temel Bilgiler</h3>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="md:col-span-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="md:col-span-3">
           <label className={labelCls}>Konu <span className="text-red-500">*</span></label>
           <input value={deger.konu} onChange={(e) => guncelle("konu", e.target.value)} placeholder="Talep konusunu giriniz" className={inputCls} />
         </div>
         <div>
-          <label className={labelCls}>Öncelik</label>
-          <select value={deger.oncelik} onChange={(e) => guncelle("oncelik", e.target.value)} className={inputCls}>
-            <option>Düşük</option><option>Orta</option><option>Yüksek</option>
-          </select>
-        </div>
-        <div>
           <label className={labelCls}>Talep Tipi</label>
-          <select value={deger.talepTipi} onChange={(e) => guncelle("talepTipi", e.target.value)} className={inputCls}>
-            <option value="">Seçiniz</option>
-            <option>Yenileme Teklifi</option><option>Yeni Teklif</option><option>Poliçe İptali</option>
-            <option>Hasar Bildirimi</option><option>Bilgi Talebi</option>
+          <select value={yeniTeklifModu ? "Yeni Teklif" : deger.talepTipi} onChange={(e) => guncelle("talepTipi", e.target.value)} className={inputCls}>
+            {yeniTeklifModu ? (
+              <option value="Yeni Teklif">Yeni Teklif</option>
+            ) : (
+              <>
+                <option value="">Seçiniz</option>
+                <option>Kanal Ekleme</option>
+                <option>Sözleşme Revize</option>
+                <option>Yenileme Teklifi</option>
+              </>
+            )}
           </select>
         </div>
         <div>
           <label className={labelCls}>Branş</label>
           <select value={deger.brans} onChange={(e) => guncelle("brans", e.target.value)} className={inputCls}>
             <option value="">Seçiniz</option>
-            <option>Kasko</option><option>Karma Talep</option><option>Nakliyat</option>
-            <option>Yangın</option><option>Sağlık</option><option>Trafik</option>
+            {yeniTeklifModu ? (
+              <>
+                <option>Kasko</option><option>Trafik</option>
+              </>
+            ) : (
+              <>
+                <option>Kasko</option><option>Karma Talep</option><option>Nakliyat</option>
+                <option>Yangın</option><option>Sağlık</option><option>Trafik</option>
+              </>
+            )}
           </select>
         </div>
         <div>
@@ -4316,7 +4341,7 @@ function AcenteTeminatServis({ deger, guncelle, inputCls, labelCls }: AcenteEkPr
   )
 }
 
-function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "normal", acenteMi = false, bolgeMi = false, gmMi = false, sozlesmeModu = false }: {
+function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "normal", acenteMi = false, bolgeMi = false, gmMi = false, sozlesmeModu = false, yeniTeklifModu = false, talepModu = false, sozlesmeler = [] }: {
   onBack: () => void
   onSave: (kayit: FiloUretimKaydi) => void
   initialKayit?: FiloUretimKaydi | null
@@ -4325,6 +4350,9 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
   bolgeMi?: boolean
   gmMi?: boolean
   sozlesmeModu?: boolean
+  yeniTeklifModu?: boolean
+  talepModu?: boolean
+  sozlesmeler?: SozlesmeKaydi[]
 }) {
   const isoTarih = (tarih: Date) =>
     `${tarih.getFullYear()}-${String(tarih.getMonth() + 1).padStart(2, "0")}-${String(tarih.getDate()).padStart(2, "0")}`
@@ -4350,9 +4378,91 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
   )
   const [kontakNo, setKontakNo] = useState("")
   const [kontakAdi, setKontakAdi] = useState("")
+  const [kontakUyari, setKontakUyari] = useState<string | null>(null)
+  const [seciliSozlesmeIds, setSeciliSozlesmeIds] = useState<Set<number>>(
+    () => new Set(initialKayit?.seciliSozlesmeler?.map((s) => s.id) ?? [])
+  )
   const [kontaklar, setKontaklar] = useState<FiloKontakKaydi[]>(
     initialKayit?.kontaklar ?? (initialKayit?.kontakNo ? [{ id: 1, no: initialKayit.kontakNo, ad: initialKayit.kontakAdi }] : sozlesmeModu ? [{ id: 1, no: "KNT-4820", ad: "Kurumsal Filo Yetkilisi" }] : [])
   )
+
+  const MOCK_KONTAKLAR: Record<string, { no: string; ad: string; karaliste?: boolean; uyari?: string }> = {
+    "1111": {
+      no: "1111",
+      ad: "Gayrimenkul",
+      karaliste: true,
+      uyari: "Müşteri karalistede eklenemez",
+    },
+    "2222": {
+      no: "2222",
+      ad: "Gayrimenkul Yatırım A.Ş.",
+      karaliste: false,
+    },
+    "3333": {
+      no: "3333",
+      ad: "Gayrimenkul Geliştirme A.Ş.",
+      karaliste: false,
+    },
+  }
+
+  const handleKontakNoChange = (deger: string) => {
+    setKontakNo(deger)
+    const temiz = deger.trim()
+    const mock = MOCK_KONTAKLAR[temiz]
+    if (mock) {
+      setKontakAdi(mock.ad)
+      if (mock.karaliste) {
+        setKontakUyari(mock.uyari || "Müşteri karalistede eklenemez")
+      } else {
+        setKontakUyari(null)
+      }
+    } else {
+      const eslesenSozlesme = temiz
+        ? sozlesmeler.find(
+            (s) =>
+              s.vknTckn.trim() === temiz ||
+              s.filoVerisi?.kontakNo?.trim() === temiz ||
+              s.filoVerisi?.kontaklar?.some((k) => k.no.trim() === temiz)
+          )
+        : undefined
+      if (eslesenSozlesme) {
+        setKontakAdi(eslesenSozlesme.musteriUnvani)
+      }
+      setKontakUyari(null)
+    }
+  }
+
+  const aktifVknListesi = [...new Set([kontakNo.trim(), ...kontaklar.map((k) => k.no.trim())].filter(Boolean))]
+
+  const eslesenSozlesmeler = talepModu && aktifVknListesi.length > 0
+    ? sozlesmeler.filter((s) =>
+        aktifVknListesi.some(
+          (vkn) =>
+            s.vknTckn.trim() === vkn ||
+            s.filoVerisi?.kontakNo?.trim() === vkn ||
+            s.filoVerisi?.kontaklar?.some((k) => k.no.trim() === vkn)
+        )
+      )
+    : []
+
+  const sozlesmeSecimiDegistir = (sozlesme: SozlesmeKaydi) => {
+    const yeniSecim = new Set(seciliSozlesmeIds)
+    const seciliyorMu = !yeniSecim.has(sozlesme.id)
+    if (seciliyorMu) {
+      yeniSecim.add(sozlesme.id)
+      if (sozlesme.vknTckn && !kontaklar.some((k) => k.no.trim() === sozlesme.vknTckn.trim())) {
+        setKontaklar((prev) => [
+          ...prev,
+          { id: Date.now() + sozlesme.id, no: sozlesme.vknTckn, ad: sozlesme.musteriUnvani },
+        ])
+      }
+    } else {
+      yeniSecim.delete(sozlesme.id)
+    }
+    setSeciliSozlesmeIds(yeniSecim)
+  }
+
+  const seciliSozlesmeKayitlari = sozlesmeler.filter((s) => seciliSozlesmeIds.has(s.id))
   const [acenteKodu, setAcenteKodu] = useState("")
   const [acenteler, setAcenteler] = useState<AcenteKaydi[]>(
     initialKayit?.acenteler ?? [{ kod: "320000", unvan: "Emre Acentelik", anaAcente: true }]
@@ -4423,7 +4533,12 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
   }
   const [hata, setHata] = useState("")
   const [aktifAdim, setAktifAdim] = useState<1 | 2 | 3 | 4>(1)
-  const [acenteEk, setAcenteEk] = useState<AcenteSozlesmeEk>(bosAcenteSozlesmeEk)
+  const [acenteEk, setAcenteEk] = useState<AcenteSozlesmeEk>(() => ({
+    ...bosAcenteSozlesmeEk,
+    konu: initialKayit?.sozlesmeAdi ?? "",
+    brans: initialKayit?.urunAdi ?? "",
+    talepTipi: yeniTeklifModu ? "Yeni Teklif" : (initialKayit?.talepTipi ?? ""),
+  }))
   const acenteEkGuncelle = (alan: keyof AcenteSozlesmeEk, v: string) => {
     setAcenteEk((prev) => ({ ...prev, [alan]: v }))
     // Acente için Sözleşme Bilgileri gizli; sözleşme adı Konu alanından gelir
@@ -4438,11 +4553,31 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
     setAracFormu((prev) => ({ ...prev, [alan]: deger }))
 
   const kontakEkle = () => {
-    if (!kontakNo.trim() || !kontakAdi.trim()) return
-    if (kontaklar.some((kontak) => kontak.no === kontakNo.trim())) return
-    setKontaklar((prev) => [...prev, { id: Date.now(), no: kontakNo.trim(), ad: kontakAdi.trim() }])
+    const no = kontakNo.trim()
+    const mock = MOCK_KONTAKLAR[no]
+
+    // 1111 veya karaliste kontrolü: müşteri karalistede eklenemez
+    if (no === "1111" || mock?.karaliste) {
+      setKontakAdi(mock?.ad || "Gayrimenkul")
+      setKontakUyari("Müşteri karalistede eklenemez")
+      return
+    }
+
+    const ad = kontakAdi.trim() || mock?.ad
+    if (!no || !ad) {
+      setKontakUyari("Lütfen kontak no ve kontak adı giriniz.")
+      return
+    }
+
+    if (kontaklar.some((kontak) => kontak.no === no)) {
+      setKontakUyari("Bu kontak numarası zaten eklenmiş.")
+      return
+    }
+
+    setKontaklar((prev) => [...prev, { id: Date.now(), no, ad }])
     setKontakNo("")
     setKontakAdi("")
+    setKontakUyari(null)
   }
 
   const acenteEkle = () => {
@@ -4489,12 +4624,25 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
     : Boolean((sozlesmeAdi.trim() || acenteEk.konu.trim()) && baslangic && bitis && kontaklar.length && acenteler.length)
   const ikinciAdimTamam = araclar.length > 0
 
+  const adimlar: ReadonlyArray<readonly [1 | 2 | 3 | 4, string]> = talepModu
+    ? [
+        [1, "Sözleşme ve Paydaşlar"],
+        [4, "Mesajlaşma"],
+      ]
+    : [
+        [1, "Sözleşme ve Paydaşlar"],
+        [2, "Araç Bilgileri"],
+        [3, "Özel Şartlar ve Notlar"],
+        [4, sozlesmeModu ? "Ödeme Yöntemleri" : "Mesajlaşma"],
+      ]
+  const mevcutAdimIndeksi = adimlar.findIndex(([adim]) => adim === aktifAdim)
+
   const adimaGit = (adim: 1 | 2 | 3 | 4) => {
     if (adim >= 2 && !birinciAdimTamam) {
       setHata(sozlesmeModu ? "Devam etmek için sözleşme adı, başlangıç ve bitiş tarihlerini giriniz." : "Devam etmek için sözleşme bilgilerini tamamlayıp en az bir kontak ekleyiniz.")
       return
     }
-    if (adim >= 3 && !ikinciAdimTamam) {
+    if (!talepModu && adim >= 3 && !ikinciAdimTamam) {
       setHata("Devam etmek için en az bir araç bilgisi ekleyiniz.")
       return
     }
@@ -4512,7 +4660,7 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
       setHata("En az bir kontak ekleyiniz.")
       return
     }
-    if (!sozlesmeModu && araclar.length === 0) {
+    if (!sozlesmeModu && !talepModu && araclar.length === 0) {
       setHata("En az bir araç bilgisi ekleyiniz.")
       return
     }
@@ -4569,13 +4717,17 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
           : bolgeMi
           ? (yonlendirmeHedefi === "acente" ? "Bölge Acenteye Revizyona Atadı" : "Bölge GM Değerlendirmesine Gönderdi")
           : "Acente Revizyonu Gönderildi")
-      : kayitTipi === "police" ? "Poliçe oluşturuldu" : "Teklif oluşturuldu"
+      : talepModu ? "Talep oluşturuldu" : kayitTipi === "police" ? "Poliçe oluşturuldu" : "Teklif oluşturuldu"
+
+    const seciliSozlesmeOzeti = seciliSozlesmeKayitlari.length > 0
+      ? ` (Seçili sözleşmeler: ${seciliSozlesmeKayitlari.map((s) => s.sozlesmeNo).join(", ")})`
+      : ""
 
     const aciklamaMetni = kayitModu === "ek"
       ? `${policeNo} numaralı sözleşme eki (${yeniEkNo}. Ek) oluşturuldu.`
       : initialKayit
       ? `${initialKayit.sozlesmeNo} numaralı teklif revize edildi (${durum} - ${atanan || "Atandı"}).`
-      : `${sozlesmeNo} numaralı ${kayitTipi === "police" ? "poliçe" : "teklif"} kaydı oluşturuldu.`
+      : `${sozlesmeNo} numaralı ${talepModu ? "talep" : kayitTipi === "police" ? "poliçe" : "teklif"} kaydı oluşturuldu.${seciliSozlesmeOzeti}`
 
     const anaSozlesmeNumarasi = initialKayit?.sozlesmeNo?.split("/")[0] || sozlesmeNo
     const ek0Var = (initialKayit?.tarihce ?? []).some((t) => t.ekNo === "0" || t.tur === "police")
@@ -4617,8 +4769,8 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
       policeNo,
       versiyon: initialKayit && kayitModu === "normal" ? initialKayit.versiyon + 1 : initialKayit?.versiyon ?? 1,
       yenileme: initialKayit?.yenileme ?? 0,
-      urunAdi: "Kasko",
-      policeTipi: araclar[0].kullanimTipi,
+      urunAdi: acenteEk.brans || "Kasko",
+      policeTipi: araclar[0]?.kullanimTipi ?? (talepModu ? "Talep" : "—"),
       baslangic: tarihFormatla(baslangic),
       bitis: tarihFormatla(bitis),
       policeBitisTarihi: sozlesmeParametreleriAcik ? tarihFormatla(policeBitisTarihi) : undefined,
@@ -4645,6 +4797,18 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
       odemeNotu,
       odemeDosyalari: yuklenenDosyalar,
       mesajlar,
+      kayitTuru: talepModu ? "talep" : (initialKayit?.kayitTuru ?? "yeni-teklif"),
+      talepTipi: talepModu ? (acenteEk.talepTipi || "Talep") : (acenteEk.talepTipi || initialKayit?.talepTipi || "Yeni Teklif"),
+      seciliSozlesmeler: seciliSozlesmeKayitlari.length > 0
+        ? seciliSozlesmeKayitlari.map((s) => ({
+            id: s.id,
+            sozlesmeNo: s.sozlesmeNo,
+            sozlesmeAdi: s.sozlesmeAdi || s.musteriUnvani,
+            musteriUnvani: s.musteriUnvani,
+            vknTckn: s.vknTckn,
+            brans: s.brans,
+          }))
+        : undefined,
     })
   }
 
@@ -4676,17 +4840,17 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5m7-7l-7 7 7 7" strokeLinecap="round" /></svg>
           </button>
           <div>
-            <h2 className="text-base font-bold text-gray-900">{sozlesmeModu ? "Yeni Sözleşme Oluştur" : kayitModu === "ek" ? "Sözleşme Eki Oluştur" : initialKayit ? "Filo Üretim Kaydını Güncelle" : "Yeni Filo Üretim Kaydı"}</h2>
-            <p className="text-xs text-gray-400">{sozlesmeModu ? "Sözleşme, paydaş ve araç bilgilerini tamamlayın" : kayitModu === "ek" ? "Mevcut bilgiler yeni sözleşme ekine taşındı" : initialKayit ? `${initialKayit.sozlesmeNo} numaralı teklif revize edilecek` : "Sözleşme, paydaş ve araç bilgilerini tamamlayın"}</p>
+            <h2 className="text-base font-bold text-gray-900">{talepModu ? "Yeni Talep Oluştur" : sozlesmeModu ? "Yeni Sözleşme Oluştur" : kayitModu === "ek" ? "Sözleşme Eki Oluştur" : initialKayit ? "Filo Üretim Kaydını Güncelle" : "Yeni Filo Üretim Kaydı"}</h2>
+            <p className="text-xs text-gray-400">{talepModu ? "Sözleşme, paydaş ve mesajlaşma bilgilerini tamamlayın" : sozlesmeModu ? "Sözleşme, paydaş ve araç bilgilerini tamamlayın" : kayitModu === "ek" ? "Mevcut bilgiler yeni sözleşme ekine taşındı" : initialKayit ? `${initialKayit.sozlesmeNo} numaralı teklif revize edilecek` : "Sözleşme, paydaş ve araç bilgilerini tamamlayın"}</p>
           </div>
         </div>
         <div className="flex gap-2">
           <button onClick={onBack} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">İptal</button>
-          {aktifAdim > 1 && (
-            <button onClick={() => adimaGit((aktifAdim - 1) as 1 | 2 | 3)} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Geri</button>
+          {mevcutAdimIndeksi > 0 && (
+            <button onClick={() => adimaGit(adimlar[mevcutAdimIndeksi - 1][0])} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Geri</button>
           )}
-          {aktifAdim < 4 ? (
-            <button onClick={() => adimaGit((aktifAdim + 1) as 2 | 3 | 4)} className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700">Devam Et</button>
+          {mevcutAdimIndeksi < adimlar.length - 1 ? (
+            <button onClick={() => adimaGit(adimlar[mevcutAdimIndeksi + 1][0])} className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700">Devam Et</button>
           ) : kayitModu === "ek" ? (
             <button onClick={() => kaydet("police")} className="rounded-lg bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700">
               Sözleşme Ekini Kaydet
@@ -4698,7 +4862,7 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
           ) : (
             <>
               <button onClick={() => kaydet("teklif")} className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700">
-                Teklif Oluştur
+                {talepModu ? "Talep Oluştur" : "Teklif Oluştur"}
               </button>
               {gmMi && (
                 <button onClick={() => kaydet("police")} className="rounded-lg bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700">
@@ -4715,13 +4879,8 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{hata}</div>
         )}
 
-        <div className="grid grid-cols-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          {([
-            [1, "Sözleşme ve Paydaşlar"],
-            [2, "Araç Bilgileri"],
-            [3, "Özel Şartlar ve Notlar"],
-            [4, sozlesmeModu ? "Ödeme Yöntemleri" : "Mesajlaşma"],
-          ] as const).map(([adim, label]) => (
+        <div className={`grid ${talepModu ? "grid-cols-2" : "grid-cols-4"} overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm`}>
+          {adimlar.map(([adim, label], idx) => (
             <button
               key={adim}
               onClick={() => adimaGit(adim)}
@@ -4731,7 +4890,7 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
             >
               <span className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${
                 aktifAdim === adim ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"
-              }`}>{adim}</span>
+              }`}>{idx + 1}</span>
               {label}
             </button>
           ))}
@@ -4811,10 +4970,43 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                       <span className="text-xs text-gray-400">{kontaklar.length} kontak</span>
                     </div>
                     <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
-                      <input value={kontakNo} onChange={(e) => setKontakNo(e.target.value)} placeholder="Kontak no" className={inputCls} />
-                      <input value={kontakAdi} onChange={(e) => setKontakAdi(e.target.value)} placeholder="Kontak adı" className={inputCls} />
-                      <button onClick={kontakEkle} className="rounded-lg bg-blue-600 px-3 text-white hover:bg-blue-700" title="Kontak ekle">+</button>
+                      <input
+                        value={kontakNo}
+                        onChange={(e) => handleKontakNoChange(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); kontakEkle(); } }}
+                        placeholder={talepModu ? "VKN / Kontak no" : "Kontak no"}
+                        className={`${inputCls} ${kontakNo.trim() === "1111" ? "border-red-400 bg-red-50/50 text-red-900 focus:border-red-500" : ""}`}
+                      />
+                      <input
+                        value={kontakAdi}
+                        onChange={(e) => {
+                          setKontakAdi(e.target.value)
+                          if (kontakNo.trim() !== "1111") setKontakUyari(null)
+                        }}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); kontakEkle(); } }}
+                        placeholder="Kontak adı"
+                        className={`${inputCls} ${kontakNo.trim() === "1111" ? "border-red-400 bg-red-50/50 text-red-900 font-semibold" : ""}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={kontakEkle}
+                        className={`rounded-lg px-3.5 text-white transition-colors cursor-pointer font-bold ${
+                          kontakNo.trim() === "1111" ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"
+                        }`}
+                        title="Kontak ekle"
+                      >
+                        +
+                      </button>
                     </div>
+
+                    {/* Karaliste veya Hata Uyarısı */}
+                    {kontakUyari && (
+                      <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 shadow-2xs animate-in fade-in">
+                        <span className="text-base leading-none">⚠️</span>
+                        <span>{kontakUyari}</span>
+                      </div>
+                    )}
+
                     <div className="mt-3 space-y-2">
                       {kontaklar.length === 0 ? <p className="rounded-lg bg-gray-50 py-5 text-center text-xs text-gray-400">Henüz kontak eklenmedi.</p> : kontaklar.map((kontak) => (
                         <div key={kontak.id} className="flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
@@ -4878,7 +5070,7 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
               </>
             ) : (
               <>
-                <AcenteTemelBilgiler deger={acenteEk} guncelle={acenteEkGuncelle} inputCls={inputCls} labelCls={labelCls} />
+                <AcenteTemelBilgiler deger={acenteEk} guncelle={acenteEkGuncelle} inputCls={inputCls} labelCls={labelCls} yeniTeklifModu={yeniTeklifModu} />
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -4887,10 +5079,43 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                       <span className="text-xs text-gray-400">{kontaklar.length} kontak</span>
                     </div>
                     <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
-                      <input value={kontakNo} onChange={(e) => setKontakNo(e.target.value)} placeholder="Kontak no" className={inputCls} />
-                      <input value={kontakAdi} onChange={(e) => setKontakAdi(e.target.value)} placeholder="Kontak adı" className={inputCls} />
-                      <button onClick={kontakEkle} className="rounded-lg bg-blue-600 px-3 text-white hover:bg-blue-700" title="Kontak ekle">+</button>
+                      <input
+                        value={kontakNo}
+                        onChange={(e) => handleKontakNoChange(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); kontakEkle(); } }}
+                        placeholder={talepModu ? "VKN / Kontak no" : "Kontak no"}
+                        className={`${inputCls} ${kontakNo.trim() === "1111" ? "border-red-400 bg-red-50/50 text-red-900 focus:border-red-500" : ""}`}
+                      />
+                      <input
+                        value={kontakAdi}
+                        onChange={(e) => {
+                          setKontakAdi(e.target.value)
+                          if (kontakNo.trim() !== "1111") setKontakUyari(null)
+                        }}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); kontakEkle(); } }}
+                        placeholder="Kontak adı"
+                        className={`${inputCls} ${kontakNo.trim() === "1111" ? "border-red-400 bg-red-50/50 text-red-900 font-semibold" : ""}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={kontakEkle}
+                        className={`rounded-lg px-3.5 text-white transition-colors cursor-pointer font-bold ${
+                          kontakNo.trim() === "1111" ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"
+                        }`}
+                        title="Kontak ekle"
+                      >
+                        +
+                      </button>
                     </div>
+
+                    {/* Karaliste veya Hata Uyarısı */}
+                    {kontakUyari && (
+                      <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 shadow-2xs animate-in fade-in">
+                        <span className="text-base leading-none">⚠️</span>
+                        <span>{kontakUyari}</span>
+                      </div>
+                    )}
+
                     <div className="mt-3 space-y-2">
                       {kontaklar.length === 0 ? <p className="rounded-lg bg-gray-50 py-5 text-center text-xs text-gray-400">Henüz kontak eklenmedi.</p> : kontaklar.map((kontak) => (
                         <div key={kontak.id} className="flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-3 py-2">
@@ -4922,6 +5147,129 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                     </div>
                   </section>
                 </div>
+
+                {talepModu && (eslesenSozlesmeler.length > 0 || seciliSozlesmeKayitlari.length > 0) && (
+                  <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-gray-800">Sistemde Kesilmiş Sözleşmeler</h3>
+                        <p className="mt-0.5 text-xs text-gray-400">
+                          Kontaklar alanında girilen VKN ({aktifVknListesi.join(", ")}) ile eşleşen sözleşmeleri seçebilirsiniz.
+                        </p>
+                      </div>
+                      {seciliSozlesmeKayitlari.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                          {seciliSozlesmeKayitlari.length} sözleşme seçildi
+                        </span>
+                      )}
+                    </div>
+
+                    {eslesenSozlesmeler.length > 0 && (
+                      <div className="overflow-x-auto rounded-lg border border-gray-200">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
+                              <th className="w-10 px-3 py-2.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={eslesenSozlesmeler.length > 0 && eslesenSozlesmeler.every((s) => seciliSozlesmeIds.has(s.id))}
+                                  onChange={(e) => {
+                                    const yeniSecim = new Set(seciliSozlesmeIds)
+                                    if (e.target.checked) {
+                                      eslesenSozlesmeler.forEach((s) => {
+                                        yeniSecim.add(s.id)
+                                        if (s.vknTckn && !kontaklar.some((k) => k.no.trim() === s.vknTckn.trim())) {
+                                          setKontaklar((prev) =>
+                                            prev.some((k) => k.no.trim() === s.vknTckn.trim())
+                                              ? prev
+                                              : [...prev, { id: Date.now() + s.id, no: s.vknTckn, ad: s.musteriUnvani }]
+                                          )
+                                        }
+                                      })
+                                    } else {
+                                      eslesenSozlesmeler.forEach((s) => yeniSecim.delete(s.id))
+                                    }
+                                    setSeciliSozlesmeIds(yeniSecim)
+                                  }}
+                                  className="cursor-pointer rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                />
+                              </th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Sözleşme No</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Sözleşme Adı</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Müşteri Ünvanı</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap">VKN</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Branş</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap text-center">Araç Sayısı</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Başlangıç - Bitiş</th>
+                              <th className="px-3 py-2.5 font-semibold whitespace-nowrap text-center">Durum</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {eslesenSozlesmeler.map((s) => {
+                              const seciliMi = seciliSozlesmeIds.has(s.id)
+                              return (
+                                <tr
+                                  key={s.id}
+                                  onClick={() => sozlesmeSecimiDegistir(s)}
+                                  className={`cursor-pointer transition-colors hover:bg-blue-50/40 ${
+                                    seciliMi ? "bg-blue-50/80 ring-1 ring-inset ring-blue-200" : ""
+                                  }`}
+                                >
+                                  <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      checked={seciliMi}
+                                      onChange={() => sozlesmeSecimiDegistir(s)}
+                                      className="cursor-pointer rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2.5 font-mono font-semibold text-blue-700 whitespace-nowrap">{s.sozlesmeNo}</td>
+                                  <td className="px-3 py-2.5 font-medium text-gray-800 whitespace-nowrap">{s.sozlesmeAdi || "—"}</td>
+                                  <td className="px-3 py-2.5 text-gray-700 whitespace-nowrap">{s.musteriUnvani}</td>
+                                  <td className="px-3 py-2.5 font-mono text-gray-600 whitespace-nowrap">{s.vknTckn}</td>
+                                  <td className="px-3 py-2.5 text-gray-600 whitespace-nowrap">{s.brans}</td>
+                                  <td className="px-3 py-2.5 text-center text-gray-600">{s.aracAdedi}</td>
+                                  <td className="px-3 py-2.5 font-mono text-[11px] text-gray-600 whitespace-nowrap">
+                                    {s.baslangic || s.olusturulmaTarihi} - {s.bitis || "31/12/2026"}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                    <span className="inline-flex rounded-full border border-green-200 bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                                      {s.durum}
+                                    </span>
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {seciliSozlesmeKayitlari.length > 0 && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-gray-600">Seçilen Sözleşmeler:</span>
+                        {seciliSozlesmeKayitlari.map((s) => (
+                          <span
+                            key={s.id}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
+                          >
+                            <span className="font-mono">{s.sozlesmeNo}</span>
+                            <span className="text-blue-500">·</span>
+                            <span>{s.sozlesmeAdi || s.musteriUnvani}</span>
+                            <button
+                              type="button"
+                              onClick={() => sozlesmeSecimiDegistir(s)}
+                              className="ml-0.5 text-blue-400 hover:text-red-500"
+                              title="Seçimi kaldır"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
               </>
             )}
           </>
@@ -5325,57 +5673,47 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
               </div>
             </section>
           ) : (
-            <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-white text-xs">💬</span>
-                    Mesajlaşma
-                  </h3>
-                  <p className="mt-0.5 text-xs text-gray-400">Teklif ve sözleşme sürecine dair Acente, Bölge ve Genel Müdürlük arası mesajlaşma ve dosya paylaşımı</p>
-                </div>
-                <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                  {mesajlar.length} Mesaj
-                </span>
+            <section className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+              <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-gray-800">Mesajlaşma</h3>
+                <span className="text-xs text-gray-400">{mesajlar.length} mesaj</span>
               </div>
 
-              {/* Mesaj Listesi / Akış */}
-              <div className="max-h-[360px] overflow-y-auto space-y-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+              {/* Mesaj Listesi */}
+              <div className="max-h-[320px] overflow-y-auto space-y-2.5 bg-gray-50/50 p-4">
                 {mesajlar.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-gray-400">Henüz mesaj bulunmuyor. İlk mesajı aşağıdan gönderebilirsiniz.</div>
+                  <p className="py-8 text-center text-xs text-gray-400">Henüz mesaj bulunmuyor.</p>
                 ) : (
                   mesajlar.map((m) => {
                     const rolBadge =
                       m.rol === "gm"
-                        ? "bg-purple-100 text-purple-700 border-purple-200"
+                        ? "bg-purple-50 text-purple-700 border-purple-200"
                         : m.rol === "bolge"
-                        ? "bg-amber-100 text-amber-700 border-amber-200"
-                        : "bg-blue-100 text-blue-700 border-blue-200"
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : "bg-blue-50 text-blue-700 border-blue-200"
                     const rolLabel =
-                      m.rol === "gm" ? "Genel Müdürlük" : m.rol === "bolge" ? "Bölge" : "Acente"
+                      m.rol === "gm" ? "GM" : m.rol === "bolge" ? "Bölge" : "Acente"
 
                     return (
-                      <div key={m.id} className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-2xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-gray-800">{m.gonderen}</span>
-                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold border ${rolBadge}`}>
+                      <div key={m.id} className="rounded-lg border border-gray-200/80 bg-white px-3.5 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-gray-800">{m.gonderen}</span>
+                            <span className={`rounded border px-1.5 py-0.2 text-[10px] font-semibold ${rolBadge}`}>
                               {rolLabel}
                             </span>
                             {m.atananHedef && (
-                              <span className="rounded bg-indigo-50 border border-indigo-200 text-indigo-700 px-2 py-0.5 text-[10px] font-bold inline-flex items-center gap-1">
-                                🎯 Atanan: {m.atananHedef}
-                              </span>
+                              <span className="text-[11px] text-gray-400">→ {m.atananHedef}</span>
                             )}
                           </div>
-                          <span className="text-[11px] font-mono text-gray-400">{m.tarih}</span>
+                          <span className="text-[11px] text-gray-400">{m.tarih}</span>
                         </div>
                         <p className="text-xs text-gray-700 whitespace-pre-wrap leading-relaxed">{m.mesaj}</p>
                         {m.dosyalar && m.dosyalar.length > 0 && (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t border-gray-100">
+                          <div className="mt-2 flex flex-wrap gap-1.5">
                             {m.dosyalar.map((dosya, dIdx) => (
-                              <span key={dIdx} className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                                📎 {dosya}
+                              <span key={dIdx} className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600">
+                                {dosya}
                               </span>
                             ))}
                           </div>
@@ -5386,175 +5724,23 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                 )}
               </div>
 
-              {/* Hızlı Şablonlar */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold text-gray-500">Hızlı Şablon:</span>
-                {[
-                  "Teklif risk parametreleri onayınıza sunulmuştur.",
-                  "Özel fiyat ve GM ek indirim talebimiz bulunmaktadır.",
-                  "Tramer hasar dökümü ve araç listesi eklenmiştir.",
-                  "Müşteri revize teklifi kabul etti, sözleşme oluşturulabilir.",
-                ].map((sablon) => (
-                  <button
-                    key={sablon}
-                    type="button"
-                    onClick={() => setYeniMesajMetni(sablon)}
-                    className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] text-gray-600 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 transition-colors"
-                  >
-                    {sablon}
-                  </button>
-                ))}
-              </div>
-
-              {/* Yeni Mesaj Yazma Alanı */}
-              <div className="space-y-3 pt-2">
-                <label className={labelCls}>Yeni Mesaj Yaz</label>
+              {/* Yeni Mesaj Alanı */}
+              <div className="border-t border-gray-100 p-4 space-y-3">
                 <textarea
                   rows={3}
                   value={yeniMesajMetni}
                   onChange={(e) => setYeniMesajMetni(e.target.value)}
-                  placeholder="Mesajınızı buraya yazınız..."
+                  placeholder="Mesajınızı yazınız..."
                   className={inputCls}
                 />
 
-                {/* Yönlendirme / Atama Hedefi */}
-                <div className="space-y-2 pt-1">
-                  <span className="block text-xs font-bold text-gray-700">Teklifin Atanacağı / Gönderileceği Birim:</span>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {bolgeMi ? (
-                      <>
-                        <label
-                          onClick={() => setYonlendirmeHedefi("acente")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "acente"
-                              ? "border-orange-500 bg-orange-50/70 ring-1 ring-orange-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
-                              🏢 Acenteye Ata (Revizyon İste)
-                            </span>
-                            <input
-                              type="radio"
-                              name="adimHedefSecim"
-                              checked={yonlendirmeHedefi === "acente"}
-                              onChange={() => setYonlendirmeHedefi("acente")}
-                              className="text-orange-600 focus:ring-orange-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklif <strong>Acente Revizyonunda</strong> statüsünde acenteye iletilir.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("gm")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "gm"
-                              ? "border-purple-500 bg-purple-50/70 ring-1 ring-purple-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
-                              🏛️ Genel Müdürlüğe Gönder (GM Onayı)
-                            </span>
-                            <input
-                              type="radio"
-                              name="adimHedefSecim"
-                              checked={yonlendirmeHedefi === "gm"}
-                              onChange={() => setYonlendirmeHedefi("gm")}
-                              className="text-purple-600 focus:ring-purple-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklif <strong>Genel Müdürlük Değerlendirmesinde</strong> statüsünde GM'ye atanır.
-                          </p>
-                        </label>
-                      </>
-                    ) : gmMi ? (
-                      <>
-                        <label
-                          onClick={() => setYonlendirmeHedefi("bolge")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "bolge"
-                              ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                              📍 Bölgeye Gönder (Revizyon / Değerlendirme)
-                            </span>
-                            <input
-                              type="radio"
-                              name="adimHedefSecim"
-                              checked={yonlendirmeHedefi === "bolge"}
-                              onChange={() => setYonlendirmeHedefi("bolge")}
-                              className="text-amber-600 focus:ring-amber-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklif <strong>Bölge Değerlendirmesinde</strong> statüsünde Bölgeye gönderilir.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("acente")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "acente"
-                              ? "border-orange-500 bg-orange-50/70 ring-1 ring-orange-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
-                              🏢 Acenteye Gönder (Acente Revizyonu)
-                            </span>
-                            <input
-                              type="radio"
-                              name="adimHedefSecim"
-                              checked={yonlendirmeHedefi === "acente"}
-                              onChange={() => setYonlendirmeHedefi("acente")}
-                              className="text-orange-600 focus:ring-orange-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklif <strong>Acente Revizyonunda</strong> statüsünde doğrudan acenteye iletilir.
-                          </p>
-                        </label>
-                      </>
-                    ) : (
-                      <label
-                        onClick={() => setYonlendirmeHedefi("bolge")}
-                        className="cursor-pointer rounded-xl border border-blue-500 bg-blue-50/70 ring-1 ring-blue-500 shadow-2xs p-3 transition-all flex flex-col justify-between sm:col-span-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                            📍 Bölgeye Gönder (Değerlendirmeye Sun)
-                          </span>
-                          <input
-                            type="radio"
-                            name="adimHedefSecim"
-                            checked={true}
-                            readOnly
-                            className="text-blue-600 focus:ring-blue-500"
-                          />
-                        </div>
-                        <p className="mt-1 text-[11px] text-gray-600">
-                          Teklif <strong>Bölge Değerlendirmesinde</strong> statüsünde Bölge Müdürlüğüne gönderilir.
-                        </p>
-                      </label>
-                    )}
-                  </div>
-                </div>
-
-                {/* Dosya Ekleme & Gönder Butonu */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-700 cursor-pointer transition-colors shadow-2xs">
-                      📎 Dosya Ekle
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-600 cursor-pointer transition-colors">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      Dosya Ekle
                       <input
                         type="file"
                         multiple
@@ -5567,32 +5753,47 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                         className="hidden"
                       />
                     </label>
-                    {yuklenenDosyalar.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {yuklenenDosyalar.map((dosya, idx) => (
-                          <span key={idx} className="inline-flex items-center gap-1 rounded bg-blue-50 border border-blue-200 px-2 py-0.5 text-xs text-blue-700">
-                            {dosya}
-                            <button
-                              type="button"
-                              onClick={() => setYuklenenDosyalar((prev) => prev.filter((_, i) => i !== idx))}
-                              className="font-bold text-blue-400 hover:text-red-500"
-                            >×</button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {yuklenenDosyalar.map((dosya, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                        {dosya}
+                        <button
+                          type="button"
+                          onClick={() => setYuklenenDosyalar((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-blue-400 hover:text-red-500"
+                        >×</button>
+                      </span>
+                    ))}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={mesajGonder}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    Mesaj Gönder
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {(bolgeMi || gmMi) && (
+                      <select
+                        value={yonlendirmeHedefi}
+                        onChange={(e) => setYonlendirmeHedefi(e.target.value)}
+                        className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 outline-none focus:border-blue-400"
+                      >
+                        {bolgeMi ? (
+                          <>
+                            <option value="acente">Acenteye Ata</option>
+                            <option value="gm">Genel Müdürlüğe Gönder</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="bolge">Bölgeye Gönder</option>
+                            <option value="acente">Acenteye Gönder</option>
+                          </>
+                        )}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={mesajGonder}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white transition-colors"
+                    >
+                      Gönder
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -5603,12 +5804,12 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
   )
 }
 
-function TeklifCiktisiModal({
+function TeklifCiktisiIcerik({
   kayit,
   onClose,
 }: {
   kayit: FiloUretimKaydi
-  onClose: () => void
+  onClose?: () => void
 }) {
   const handlePrint = () => {
     window.print()
@@ -5620,11 +5821,12 @@ function TeklifCiktisiModal({
   const komisyon = kayit.primDetaylari?.komisyonOrani || "%12"
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto" onClick={onClose}>
-      <div
-        className="relative bg-white rounded-2xl shadow-2xl max-w-4xl w-full my-8 overflow-hidden border border-gray-200"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div
+      className={`relative bg-white overflow-hidden border border-gray-200 ${
+        onClose ? "rounded-2xl shadow-2xl max-w-4xl w-full my-8" : "rounded-xl shadow-sm w-full"
+      }`}
+      onClick={(e) => e.stopPropagation()}
+    >
         {/* Üst İşlem Çubuğu - Yazdırmada Gizlenir */}
         <div className="bg-gray-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-3">
@@ -5653,12 +5855,14 @@ function TeklifCiktisiModal({
               </svg>
               Yazdır / PDF İndir
             </button>
-            <button
-              onClick={onClose}
-              className="rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white px-3 py-2 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              ✕ Kapat
-            </button>
+            {onClose && (
+              <button
+                onClick={onClose}
+                className="rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white px-3 py-2 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                ✕ Kapat
+              </button>
+            )}
           </div>
         </div>
 
@@ -5886,7 +6090,20 @@ function TeklifCiktisiModal({
             </div>
           </div>
         </div>
-      </div>
+    </div>
+  )
+}
+
+function TeklifCiktisiModal({
+  kayit,
+  onClose,
+}: {
+  kayit: FiloUretimKaydi
+  onClose: () => void
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto" onClick={onClose}>
+      <TeklifCiktisiIcerik kayit={kayit} onClose={onClose} />
     </div>
   )
 }
@@ -5911,10 +6128,10 @@ function FiloUretimGoruntulePage({
   acenteMi?: boolean
   bolgeMi?: boolean
   gmMi?: boolean
-  varsayilanSekme?: "sozlesme" | "prim" | "arac" | "notlar" | "odeme" | "mesajlasma" | "tarihce" | "filo360"
+  varsayilanSekme?: "sozlesme" | "prim" | "arac" | "notlar" | "odeme" | "mesajlasma" | "ciktilar" | "tarihce" | "filo360"
   akis?: "teklif" | "sozlesme"
 }) {
-  const [aktifSekme, setAktifSekme] = useState<"sozlesme" | "prim" | "arac" | "notlar" | "odeme" | "mesajlasma" | "tarihce" | "filo360">(varsayilanSekme)
+  const [aktifSekme, setAktifSekme] = useState<"sozlesme" | "prim" | "arac" | "notlar" | "odeme" | "mesajlasma" | "ciktilar" | "tarihce" | "filo360">(varsayilanSekme)
   const [teklifCiktisiModalAcik, setTeklifCiktisiModalAcik] = useState(false)
   const [islemTipi, setIslemTipi] = useState<"ek" | "yenileme" | null>(null)
   const [secilenTarihce, setSecilenTarihce] = useState<FiloTarihceKaydi | null>(null)
@@ -5984,8 +6201,26 @@ function FiloUretimGoruntulePage({
   const tarihFormatla = (tarih: string) => tarih.split("-").reverse().join("/")
   const policeKaydiMi = kayit.durum === "Sözleşme Poliçe"
   const isTeklifAkisi = akis === "teklif" && !policeKaydiMi
+  const talepKaydiMi = isTalepKaydi(kayit)
   const filo360Goster = Boolean(gmMi && isTeklifAkisi)
-  const guvenliAktifSekme = (aktifSekme === "filo360" && !filo360Goster) ? "sozlesme" : aktifSekme
+  const sekmeler = (talepKaydiMi && isTeklifAkisi)
+    ? ([
+        ["sozlesme", "Sözleşme ve Paydaşlar"],
+        ["mesajlasma", "Mesajlaşma"],
+        ["tarihce", "Ek Tarihçe"],
+        ...(filo360Goster ? [["filo360", "Filo 360"]] as const : []),
+      ] as const)
+    : ([
+        ["sozlesme", "Sözleşme ve Paydaşlar"],
+        ["prim", "Prim Detayları"],
+        ["arac", "Araç Bilgileri"],
+        ["notlar", "Özel Şartlar ve Notlar"],
+        policeKaydiMi ? ["odeme", "Ödeme Yöntemleri"] : ["mesajlasma", "Mesajlaşma"],
+        ["ciktilar", "Çıktılar"],
+        ["tarihce", "Ek Tarihçe"],
+        ...(filo360Goster ? [["filo360", "Filo 360"]] as const : []),
+      ] as const)
+  const guvenliAktifSekme = sekmeler.some(([id]) => id === aktifSekme) ? aktifSekme : "sozlesme"
   const tarihceKayitlari = (kayit.tarihce ?? []).filter((olay) =>
     policeKaydiMi
       ? ["police", "ek", "yenileme", "tramer"].includes(olay.tur ?? "")
@@ -6177,7 +6412,27 @@ function FiloUretimGoruntulePage({
           </button>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900">Filo Üretim Kaydı</h2>
+              <h2 className="text-base font-bold text-gray-900">{talepKaydiMi ? "Talep Kaydı" : "Filo Üretim Kaydı"}</h2>
+              {isTeklifAkisi && (
+                talepKaydiMi ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold">
+                    Talep{kayit.talepTipi && kayit.talepTipi !== "Talep" ? ` · ${kayit.talepTipi}` : ""}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold">
+                    Yeni Teklif
+                  </span>
+                )
+              )}
+              {(bolgeMi || gmMi) && isTeklifAkisi && (() => {
+                const sla = hesaplaSlaBilgisi(kayit)
+                return (
+                  <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${sla.bgRenk} ${sla.borderRenk} ${sla.renk}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${sla.durum === "asildi" ? "bg-red-500 animate-ping" : sla.durum === "kritik" ? "bg-amber-500 animate-pulse" : "bg-emerald-500"}`} />
+                    SLA: {sla.metin} (Hedef: {sla.hedefSaat}s)
+                  </span>
+                )
+              })()}
               {gmMi && (
                 isTeklifYeniHavuzda(kayit) ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 px-2.5 py-0.5 text-[11px] font-bold">
@@ -6190,7 +6445,7 @@ function FiloUretimGoruntulePage({
                 )
               )}
             </div>
-            <p className="text-xs text-gray-400 mt-0.5">{kayit.sozlesmeNo} · {kayit.durum} · Atanan: {kayit.atanan || "—"}</p>
+            <p className="text-xs text-gray-400 mt-0.5">{kayit.sozlesmeNo} · {kayit.durum}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -6205,40 +6460,23 @@ function FiloUretimGoruntulePage({
               Revizyon Yap
             </button>
           )}
-          {hasTeklifCiktisi(kayit) && (
-            <button
-              onClick={() => setTeklifCiktisiModalAcik(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 bg-blue-600 hover:bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors cursor-pointer"
-              title="Sözleşme teklif çıktısını görüntüle ve yazdır"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-              </svg>
-              Teklif Çıktısı
-            </button>
+          {akis !== "teklif" && !talepKaydiMi && (
+            <>
+              <button onClick={onSozlesmeEki} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Sözleşme Eki</button>
+              <button onClick={() => setIslemTipi("yenileme")} className="rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-700 hover:bg-purple-100">Sözleşme Yenileme</button>
+            </>
           )}
-          <button onClick={onSozlesmeEki} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Sözleşme Eki</button>
-          <button onClick={() => setIslemTipi("yenileme")} className="rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-700 hover:bg-purple-100">Sözleşme Yenileme</button>
           <button onClick={onBack} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">Kapat</button>
         </div>
       </div>
 
       <div className="mx-auto max-w-6xl space-y-5 px-6 py-6">
         <div className={`grid overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm ${
-          filo360Goster ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-7" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+          talepKaydiMi && isTeklifAkisi
+            ? (filo360Goster ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")
+            : (filo360Goster ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-8" : "grid-cols-2 sm:grid-cols-4 lg:grid-cols-7")
         }`}>
-          {([
-            ["sozlesme", "Sözleşme ve Paydaşlar"],
-            ["prim", "Prim Detayları"],
-            ["arac", "Araç Bilgileri"],
-            ["notlar", "Özel Şartlar ve Notlar"],
-            policeKaydiMi ? ["odeme", "Ödeme Yöntemleri"] : ["mesajlasma", "Mesajlaşma"],
-            ["tarihce", "Ek Tarihçe"],
-            ...(filo360Goster ? [["filo360", "Filo 360"]] as const : []),
-          ] as const).map(([id, label]) => (
+          {sekmeler.map(([id, label]) => (
             <button
               key={id}
               onClick={() => setAktifSekme(id as any)}
@@ -6263,7 +6501,7 @@ function FiloUretimGoruntulePage({
                   </span>
                 )}
               </span>
-              {id === "prim" && hasTeklifCiktisi(kayit) && (
+              {(id === "prim" || id === "ciktilar") && hasTeklifCiktisi(kayit) && (
                 <span className="ml-1.5 inline-block w-2 h-2 rounded-full bg-emerald-400 align-middle" title="Teklif Çıktısı Hazır" />
               )}
             </button>
@@ -6297,26 +6535,49 @@ function FiloUretimGoruntulePage({
           </section>
         )}
 
-        {aktifSekme === "sozlesme" && (
+        {guvenliAktifSekme === "sozlesme" && (
           <>
             <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-              <h3 className="mb-4 text-sm font-bold text-gray-800">Sözleşme Bilgileri</h3>
+              <h3 className="mb-4 text-sm font-bold text-gray-800">{isTeklifAkisi ? "Temel Bilgiler" : "Sözleşme Bilgileri"}</h3>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                {bilgi("Sözleşme Adı", kayit.sozlesmeAdi)}
-                {bilgi("Sözleşme Durumu", (
-                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg text-xs shadow-2xs">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    {kayit.sozlesmeDurumu || (kayit.durum === "Sözleşme Poliçe" || kayit.durum === "Yürürlükte" ? "Aktif" : kayit.durum)} (Açık)
-                  </span>
-                ))}
-                {bilgi("Teklif No", kayit.sozlesmeNo)}
-                {bilgi("Poliçe No", kayit.policeNo)}
-                {bilgi("Başlangıç Tarihi", kayit.baslangic)}
-                {bilgi("Bitiş Tarihi", kayit.bitis)}
-                {bilgi("Poliçe Bitiş Tarihi", kayit.policeBitisTarihi)}
-                {bilgi("Durum", kayit.durum)}
-                {bilgi("Versiyon", kayit.versiyon)}
-                {bilgi("Yaratan", kayit.yaratan)}
+                {isTeklifAkisi ? (
+                  <>
+                    {bilgi(talepKaydiMi ? "Konu" : "Sözleşme Adı", kayit.sozlesmeAdi)}
+                    {bilgi("Kayıt Türü", (
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                        talepKaydiMi
+                          ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                          : "border-blue-200 bg-blue-50 text-blue-700"
+                      }`}>
+                        {talepKaydiMi ? "Talep" : "Yeni Teklif"}
+                      </span>
+                    ))}
+                    {bilgi("Talep Tipi", talepKaydiMi ? (kayit.talepTipi || "Talep") : (kayit.talepTipi || "Yeni Teklif"))}
+                    {bilgi("Branş", kayit.urunAdi)}
+                    {bilgi(talepKaydiMi ? "Talep No" : "Teklif No", kayit.sozlesmeNo)}
+                    {!talepKaydiMi && bilgi("Teklif Geçerlilik", kayit.teklifGecerlilikTarihi)}
+                    {bilgi("Durum", kayit.durum)}
+                    {bilgi("Yaratan", kayit.yaratan)}
+                  </>
+                ) : (
+                  <>
+                    {bilgi("Sözleşme Adı", kayit.sozlesmeAdi)}
+                    {bilgi("Sözleşme Durumu", (
+                      <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg text-xs shadow-2xs">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        {kayit.sozlesmeDurumu || (kayit.durum === "Sözleşme Poliçe" || kayit.durum === "Yürürlükte" ? "Aktif" : kayit.durum)} (Açık)
+                      </span>
+                    ))}
+                    {bilgi("Teklif No", kayit.sozlesmeNo)}
+                    {bilgi("Poliçe No", kayit.policeNo)}
+                    {bilgi("Başlangıç Tarihi", kayit.baslangic)}
+                    {bilgi("Bitiş Tarihi", kayit.bitis)}
+                    {bilgi("Poliçe Bitiş Tarihi", kayit.policeBitisTarihi)}
+                    {bilgi("Durum", kayit.durum)}
+                    {bilgi("Versiyon", kayit.versiyon)}
+                    {bilgi("Yaratan", kayit.yaratan)}
+                  </>
+                )}
               </div>
             </section>
 
@@ -6334,10 +6595,45 @@ function FiloUretimGoruntulePage({
                 ))}</div>
               </section>
             </div>
+
+            {kayit.seciliSozlesmeler && kayit.seciliSozlesmeler.length > 0 && (
+              <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-gray-800">Seçilen Sözleşmeler</h3>
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                    {kayit.seciliSozlesmeler.length} sözleşme
+                  </span>
+                </div>
+                <div className="overflow-x-auto rounded-lg border border-gray-200">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
+                        <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Sözleşme No</th>
+                        <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Sözleşme Adı</th>
+                        <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Müşteri Ünvanı</th>
+                        <th className="px-3 py-2.5 font-semibold whitespace-nowrap">VKN</th>
+                        <th className="px-3 py-2.5 font-semibold whitespace-nowrap">Branş</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {kayit.seciliSozlesmeler.map((s) => (
+                        <tr key={s.id} className="hover:bg-gray-50">
+                          <td className="px-3 py-2.5 font-mono font-semibold text-blue-700 whitespace-nowrap">{s.sozlesmeNo}</td>
+                          <td className="px-3 py-2.5 font-medium text-gray-800 whitespace-nowrap">{s.sozlesmeAdi}</td>
+                          <td className="px-3 py-2.5 text-gray-700 whitespace-nowrap">{s.musteriUnvani}</td>
+                          <td className="px-3 py-2.5 font-mono text-gray-600 whitespace-nowrap">{s.vknTckn}</td>
+                          <td className="px-3 py-2.5 text-gray-600 whitespace-nowrap">{s.brans}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
           </>
         )}
 
-        {aktifSekme === "prim" && (
+        {guvenliAktifSekme === "prim" && (
           <div className="space-y-5">
             {/* Teklif Çıktısı Vurgu Kartı */}
             {hasTeklifCiktisi(kayit) ? (
@@ -6364,7 +6660,7 @@ function FiloUretimGoruntulePage({
                   </div>
                 </div>
                 <button
-                  onClick={() => setTeklifCiktisiModalAcik(true)}
+                  onClick={() => setAktifSekme("ciktilar")}
                   className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white px-5 py-2.5 text-xs font-bold shadow-sm hover:shadow transition-all cursor-pointer"
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -6565,7 +6861,7 @@ function FiloUretimGoruntulePage({
           </div>
         )}
 
-        {aktifSekme === "arac" && (
+        {guvenliAktifSekme === "arac" && (
           <div className="space-y-4">
             {(kayit.araclar ?? []).length === 0 ? (
               <div className="rounded-xl border border-gray-200 bg-white py-12 text-center text-sm text-gray-400">Araç bilgisi bulunmuyor.</div>
@@ -6608,7 +6904,7 @@ function FiloUretimGoruntulePage({
           </div>
         )}
 
-        {aktifSekme === "notlar" && (
+        {guvenliAktifSekme === "notlar" && (
           <div className="space-y-4">
             {[
               ["Özel Şartlar", kayit.ozelSartlar ?? []],
@@ -6632,7 +6928,7 @@ function FiloUretimGoruntulePage({
           </div>
         )}
 
-        {aktifSekme === "odeme" && (
+        {guvenliAktifSekme === "odeme" && (
           <div className="space-y-4">
             <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
@@ -6696,123 +6992,58 @@ function FiloUretimGoruntulePage({
           </div>
         )}
 
-        {aktifSekme === "mesajlasma" && (
-          <div className="space-y-4">
-            {/* Durum & Rol Bilgi Çubuğu */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs font-semibold text-gray-500">Mevcut Durum:</span>
-                <span className={`rounded-full border px-3 py-1 text-xs font-bold ${
-                  kayit.durum === "Genel Müdürlük Değerlendirmesinde"
-                    ? "border-purple-200 bg-purple-50 text-purple-700"
-                    : kayit.durum === "Bölge Değerlendirmesinde"
-                    ? "border-amber-200 bg-amber-50 text-amber-700"
-                    : kayit.durum === "Acente Revizyonunda"
-                    ? "border-orange-300 bg-orange-50 text-orange-800"
-                    : "border-blue-200 bg-blue-50 text-blue-700"
-                }`}>
-                  {kayit.durum}
-                </span>
-
-                <span className="text-xs font-semibold text-gray-500">Atanan:</span>
-                <span className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-semibold text-gray-700">
-                  {kayit.atanan || "Henüz Atanmadı"}
-                </span>
-              </div>
-
-              {/* Kullanıcı Rolü Değiştirici / Canlı Simülasyon */}
-              <div className="flex items-center gap-1.5 bg-gray-100/80 p-1 rounded-lg border border-gray-200 text-xs">
-                <span className="text-[11px] font-bold text-gray-500 px-1.5">Görünüm Rolü:</span>
-                {(["bolge", "gm", "acente"] as const).map((r) => {
-                  const secili = simuleRol === r
-                  const label = r === "bolge" ? "📍 Bölge" : r === "gm" ? "🏛️ GM" : "🏢 Acente"
-                  return (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => {
-                        setSimuleRol(r)
-                        setYonlendirmeHedefi(r === "gm" ? "bolge" : r === "bolge" ? "acente" : "bolge")
-                      }}
-                      className={`rounded-md px-2.5 py-1 text-xs font-bold transition-all ${
-                        secili
-                          ? r === "gm"
-                            ? "bg-purple-600 text-white shadow-xs"
-                            : r === "bolge"
-                            ? "bg-amber-600 text-white shadow-xs"
-                            : "bg-blue-600 text-white shadow-xs"
-                          : "text-gray-600 hover:bg-white/60"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Bildirim Mesajı */}
+        {guvenliAktifSekme === "mesajlasma" && (
+          <div className="space-y-3">
             {islemBildirimi && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 shadow-xs animate-in fade-in">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 {islemBildirimi}
               </div>
             )}
 
-            {/* Mesajlaşma Akışı */}
-            <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-white text-xs">💬</span>
-                    Mesajlaşma &amp; İletişim Akışı
-                  </h3>
-                  <p className="mt-0.5 text-xs text-gray-400">Teklif kaydına ilişkin birimler arası tüm mesajlar ve ekli belgeler</p>
-                </div>
-                <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                  {(kayit.mesajlar || []).length} Mesaj
-                </span>
+            <section className="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+              <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3.5">
+                <h3 className="text-sm font-bold text-gray-800">Mesajlaşma</h3>
+                <span className="text-xs text-gray-400">{(kayit.mesajlar || []).length} mesaj</span>
               </div>
 
               {/* Mesaj Listesi */}
-              <div className="max-h-[380px] overflow-y-auto space-y-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+              <div className="max-h-[360px] overflow-y-auto space-y-2.5 bg-gray-50/50 p-4">
                 {(kayit.mesajlar || []).length === 0 ? (
-                  <p className="py-8 text-center text-xs text-gray-400">Bu kayıtta henüz mesaj bulunmuyor. İlk mesajı aşağıdaki formdan girebilirsiniz.</p>
+                  <p className="py-8 text-center text-xs text-gray-400">Henüz mesaj bulunmuyor.</p>
                 ) : (
                   (kayit.mesajlar || []).map((m) => {
                     const rolBadge =
                       m.rol === "gm"
-                        ? "bg-purple-100 text-purple-700 border-purple-200"
+                        ? "bg-purple-50 text-purple-700 border-purple-200"
                         : m.rol === "bolge"
-                        ? "bg-amber-100 text-amber-700 border-amber-200"
-                        : "bg-blue-100 text-blue-700 border-blue-200"
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : "bg-blue-50 text-blue-700 border-blue-200"
                     const rolLabel =
-                      m.rol === "gm" ? "Genel Müdürlük" : m.rol === "bolge" ? "Bölge" : "Acente"
+                      m.rol === "gm" ? "GM" : m.rol === "bolge" ? "Bölge" : "Acente"
 
                     return (
-                      <div key={m.id} className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-2xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-gray-800">{m.gonderen}</span>
-                            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold border ${rolBadge}`}>
+                      <div key={m.id} className="rounded-lg border border-gray-200/80 bg-white px-3.5 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-gray-800">{m.gonderen}</span>
+                            <span className={`rounded border px-1.5 py-0.2 text-[10px] font-semibold ${rolBadge}`}>
                               {rolLabel}
                             </span>
                             {m.atananHedef && (
-                              <span className="rounded bg-indigo-50 border border-indigo-200 text-indigo-700 px-2 py-0.5 text-[10px] font-bold inline-flex items-center gap-1">
-                                🎯 Hedef / Atanan: {m.atananHedef}
-                              </span>
+                              <span className="text-[11px] text-gray-400">→ {m.atananHedef}</span>
                             )}
                           </div>
-                          <span className="text-[11px] font-mono text-gray-400">{m.tarih}</span>
+                          <span className="text-[11px] text-gray-400">{m.tarih}</span>
                         </div>
                         <p className="text-xs text-gray-700 whitespace-pre-wrap leading-relaxed">{m.mesaj}</p>
                         {m.dosyalar && m.dosyalar.length > 0 && (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t border-gray-100">
+                          <div className="mt-2 flex flex-wrap gap-1.5">
                             {m.dosyalar.map((dosya, dIdx) => (
-                              <span key={dIdx} className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                                📎 {dosya}
+                              <span key={dIdx} className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600">
+                                {dosya}
                               </span>
                             ))}
                           </div>
@@ -6823,280 +7054,23 @@ function FiloUretimGoruntulePage({
                 )}
               </div>
 
-              {/* Hızlı Şablonlar */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] font-bold text-gray-500">Hızlı Şablon:</span>
-                {(simuleRol === "bolge" ? [
-                  "Acente revizyon talebi iletilmiştir, lütfen araç ve muafiyet bilgilerini güncelleyiniz.",
-                  "Bölge incelemesi tamamlandı, GM onay ve özel indirim değerlendirmesine sunulmuştur.",
-                  "Tramer hasar kayıtları kontrol edildi, GM değerlendirmesine aktarılmıştır.",
-                ] : simuleRol === "gm" ? [
-                  "Risk parametreleri ve kasko muafiyet oranı revize edilmek üzere Bölgeye iletildi.",
-                  "Acente tarafından araç rayiç bedellerinin ve teminatların güncellenmesi gerekmektedir.",
-                  "GM şartları ve özel indirim onaylandı, acenteye revizyon için iletildi.",
-                ] : [
-                  "Talep edilen revizyonlar yapıldı, bölge değerlendirmesine sunulmuştur.",
-                  "Araç listesi ve muafiyetler revize edildi, onayınızı rica ederiz.",
-                ]).map((sablon) => (
-                  <button
-                    key={sablon}
-                    type="button"
-                    onClick={() => setYeniMesajMetni(sablon)}
-                    className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] text-gray-600 hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700 transition-colors"
-                  >
-                    {sablon}
-                  </button>
-                ))}
-              </div>
-
-              {/* Yeni Mesaj & Yönlendirme Alanı */}
-              <div className="space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 pt-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-gray-700 flex items-center gap-1.5">
-                    <span>✍️</span> Yeni Mesaj &amp; Revizyon Notu
-                  </label>
-                  <span className="text-[11px] text-gray-500">
-                    Gönderen: <strong className="text-gray-700">{simuleRol === "gm" ? "Genel Müdürlük" : simuleRol === "bolge" ? "Bölge Uzmanı" : "Acente"}</strong>
-                  </span>
-                </div>
-
+              {/* Yeni Mesaj Alanı */}
+              <div className="border-t border-gray-100 p-4 space-y-3">
                 <textarea
                   rows={3}
                   value={yeniMesajMetni}
                   onChange={(e) => setYeniMesajMetni(e.target.value)}
-                  placeholder={
-                    simuleRol === "bolge"
-                      ? "Acenteye revizyon talebinizi veya Genel Müdürlüğe onay notunuzu buraya giriniz..."
-                      : simuleRol === "gm"
-                      ? "Bölgeye veya acenteye yönelik revizyon koşullarını ve geri bildirimlerinizi buraya giriniz..."
-                      : "Revizyon açıklamalarınızı ve eklemek istediğiniz bilgileri buraya giriniz..."
-                  }
+                  placeholder="Mesajınızı yazınız..."
                   className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                 />
 
-                {/* Yönlendirme / Atama Hedefi Seçimi */}
-                <div className="space-y-2 pt-1">
-                  <span className="block text-xs font-bold text-gray-700">Teklifi Kime Yönlendirmek / Atamak İstiyorsunuz?</span>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {simuleRol === "bolge" && (
-                      <>
-                        <label
-                          onClick={() => setYonlendirmeHedefi("acente")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "acente"
-                              ? "border-orange-500 bg-orange-50/70 ring-1 ring-orange-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
-                              🏢 Acenteye Ata (Revizyon İste)
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "acente"}
-                              onChange={() => setYonlendirmeHedefi("acente")}
-                              className="text-orange-600 focus:ring-orange-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Durum <strong>Acente Revizyonunda</strong> olarak güncellenir ve teklif acenteye atanır.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("gm")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "gm"
-                              ? "border-purple-500 bg-purple-50/70 ring-1 ring-purple-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
-                              🏛️ Genel Müdürlüğe Ata (GM Onayı)
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "gm"}
-                              onChange={() => setYonlendirmeHedefi("gm")}
-                              className="text-purple-600 focus:ring-purple-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Durum <strong>Genel Müdürlük Değerlendirmesinde</strong> olarak güncellenir ve GM uzmanına atanır.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("not")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "not"
-                              ? "border-blue-500 bg-blue-50/70 ring-1 ring-blue-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                              💬 Sadece Not / Mesaj Ekle
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "not"}
-                              onChange={() => setYonlendirmeHedefi("not")}
-                              className="text-blue-600 focus:ring-blue-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklifin mevcut durumu ve atanan kullanıcısı değiştirilmez.
-                          </p>
-                        </label>
-                      </>
-                    )}
-
-                    {simuleRol === "gm" && (
-                      <>
-                        <label
-                          onClick={() => setYonlendirmeHedefi("bolge")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "bolge"
-                              ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                              📍 Bölgeye Gönder (Revizyon / Değerlendirme)
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "bolge"}
-                              onChange={() => setYonlendirmeHedefi("bolge")}
-                              className="text-amber-600 focus:ring-amber-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Durum <strong>Bölge Değerlendirmesinde</strong> yapılır ve Bölge Uzmanına geri gönderilir.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("acente")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "acente"
-                              ? "border-orange-500 bg-orange-50/70 ring-1 ring-orange-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-orange-900 flex items-center gap-1.5">
-                              🏢 Acenteye Gönder (Acente Revizyonu)
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "acente"}
-                              onChange={() => setYonlendirmeHedefi("acente")}
-                              className="text-orange-600 focus:ring-orange-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Durum <strong>Acente Revizyonunda</strong> yapılır ve doğrudan acenteye revizyon için yönlendirilir.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("not")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "not"
-                              ? "border-blue-500 bg-blue-50/70 ring-1 ring-blue-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                              💬 Sadece Not / Mesaj Ekle
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "not"}
-                              onChange={() => setYonlendirmeHedefi("not")}
-                              className="text-blue-600 focus:ring-blue-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklifin mevcut durumu ve atanan kullanıcısı değiştirilmez.
-                          </p>
-                        </label>
-                      </>
-                    )}
-
-                    {simuleRol === "acente" && (
-                      <>
-                        <label
-                          onClick={() => setYonlendirmeHedefi("bolge")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "bolge"
-                              ? "border-blue-500 bg-blue-50/70 ring-1 ring-blue-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                              📍 Bölgeye Gönder (Değerlendirmeye Sun)
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "bolge"}
-                              onChange={() => setYonlendirmeHedefi("bolge")}
-                              className="text-blue-600 focus:ring-blue-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Durum <strong>Bölge Değerlendirmesinde</strong> yapılır ve Bölge Uzmanına sunulur.
-                          </p>
-                        </label>
-
-                        <label
-                          onClick={() => setYonlendirmeHedefi("not")}
-                          className={`cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between ${
-                            yonlendirmeHedefi === "not"
-                              ? "border-blue-500 bg-blue-50/70 ring-1 ring-blue-500 shadow-2xs"
-                              : "border-gray-200 bg-white hover:bg-gray-50/80"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                              💬 Sadece Not / Mesaj Ekle
-                            </span>
-                            <input
-                              type="radio"
-                              name="hedefSecim"
-                              checked={yonlendirmeHedefi === "not"}
-                              onChange={() => setYonlendirmeHedefi("not")}
-                              className="text-blue-600 focus:ring-blue-500"
-                            />
-                          </div>
-                          <p className="mt-1 text-[11px] text-gray-600">
-                            Teklifin mevcut durumu ve atanan kullanıcısı korunur.
-                          </p>
-                        </label>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Dosya Ekleme & Gönder & Ata Butonu */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-200/80">
-                  <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700 cursor-pointer transition-colors shadow-2xs">
-                      📎 Dosya Ekle
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-600 cursor-pointer transition-colors">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      Dosya Ekle
                       <input
                         type="file"
                         multiple
@@ -7109,45 +7083,84 @@ function FiloUretimGoruntulePage({
                         className="hidden"
                       />
                     </label>
-                    {yuklenenDosyalar.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {yuklenenDosyalar.map((dosya, idx) => (
-                          <span key={idx} className="inline-flex items-center gap-1 rounded bg-blue-50 border border-blue-200 px-2 py-0.5 text-xs text-blue-700">
-                            {dosya}
-                            <button
-                              type="button"
-                              onClick={() => setYuklenenDosyalar((prev) => prev.filter((_, i) => i !== idx))}
-                              className="font-bold text-blue-400 hover:text-red-500"
-                            >×</button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {yuklenenDosyalar.map((dosya, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                        {dosya}
+                        <button
+                          type="button"
+                          onClick={() => setYuklenenDosyalar((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-blue-400 hover:text-red-500"
+                        >×</button>
+                      </span>
+                    ))}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleMesajVeAtama}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:shadow transition-all"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    {yonlendirmeHedefi === "acente"
-                      ? "Mesajı İlet & Acenteye Ata (Revizyon)"
-                      : yonlendirmeHedefi === "gm"
-                      ? "Mesajı İlet & Genel Müdürlüğe Gönder"
-                      : yonlendirmeHedefi === "bolge"
-                      ? "Mesajı İlet & Bölgeye Gönder"
-                      : "Mesajı Kaydet"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={yonlendirmeHedefi}
+                      onChange={(e) => setYonlendirmeHedefi(e.target.value)}
+                      className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 outline-none focus:border-blue-400"
+                    >
+                      {simuleRol === "bolge" ? (
+                        <>
+                          <option value="acente">Acenteye Ata</option>
+                          <option value="gm">Genel Müdürlüğe Gönder</option>
+                          <option value="not">Sadece Mesaj Ekle</option>
+                        </>
+                      ) : simuleRol === "gm" ? (
+                        <>
+                          <option value="bolge">Bölgeye Gönder</option>
+                          <option value="acente">Acenteye Gönder</option>
+                          <option value="not">Sadece Mesaj Ekle</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="bolge">Bölgeye Gönder</option>
+                          <option value="not">Sadece Mesaj Ekle</option>
+                        </>
+                      )}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={handleMesajVeAtama}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white transition-colors"
+                    >
+                      Gönder
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
           </div>
         )}
 
-        {aktifSekme === "tarihce" && (
+        {guvenliAktifSekme === "ciktilar" && (
+          hasTeklifCiktisi(kayit) ? (
+            <TeklifCiktisiIcerik kayit={kayit} />
+          ) : (
+            <section className="rounded-xl border border-gray-200 bg-white p-10 text-center shadow-sm">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-2xl text-amber-600 border border-amber-200">
+                📄
+              </div>
+              <h3 className="text-sm font-bold text-gray-800">Henüz Teklif Çıktısı Oluşturulmadı</h3>
+              <p className="mx-auto mt-1.5 max-w-md text-xs text-gray-500">
+                Genel Müdürlük tarafından <strong>Prim Detayları</strong> sekmesinden fiyat/prim girildiğinde resmi teklif çıktısı otomatik olarak bu sekmede görüntülenecektir.
+              </p>
+              {gmMi && (
+                <button
+                  type="button"
+                  onClick={() => setAktifSekme("prim")}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors"
+                >
+                  Prim Detayları Sekmesine Git →
+                </button>
+              )}
+            </section>
+          )
+        )}
+
+        {guvenliAktifSekme === "tarihce" && (
           <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
               <div>
@@ -8315,6 +8328,10 @@ function FiloUretimPage({
   const GM = "Genel Müdürlük Değerlendirmesinde"
   const TRAMER = "Tramer Verisi Geldi"
   const [yeniKayitAcik, setYeniKayitAcik] = useState(false)
+  const [yeniTeklifModu, setYeniTeklifModu] = useState(false)
+  const [talepModu, setTalepModu] = useState(false)
+  const [yeniMenuAcik, setYeniMenuAcik] = useState(false)
+  const yeniMenuRef = useRef<HTMLDivElement>(null)
   const [duzenlenenKayit, setDuzenlenenKayit] = useState<FiloUretimKaydi | null>(null)
   const [goruntulenenKayit, setGoruntulenenKayit] = useState<FiloUretimKaydi | null>(null)
   const [varsayilanGoruntulemeSekmesi, setVarsayilanGoruntulemeSekmesi] = useState<"sozlesme" | "prim" | "arac" | "notlar" | "mesajlasma" | "tarihce" | "filo360">("sozlesme")
@@ -8328,13 +8345,38 @@ function FiloUretimPage({
   const [secilenler, setSecilenler] = useState<Set<number>>(new Set())
   const [aktifHavuz, setAktifHavuz] = useState<"yeni" | "teklifler" | "hepsi">("yeni")
 
+  useEffect(() => {
+    if (!yeniMenuAcik) return
+    const handleClickOutside = (event: MouseEvent) => {
+      if (yeniMenuRef.current && !yeniMenuRef.current.contains(event.target as Node)) {
+        setYeniMenuAcik(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setYeniMenuAcik(false)
+    }
+    document.addEventListener("mousedown", handleClickOutside)
+    document.addEventListener("keydown", handleKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside)
+      document.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [yeniMenuAcik])
+
   // Genel Müdürlük için Havuzlara göre dinamik liste
   const yeniTeklifler = kayitlar.filter((k) => isTeklifYeniHavuzda(k))
   const islemGorenTeklifler = kayitlar.filter((k) => !isTeklifYeniHavuzda(k))
 
   const secili = kayitlar.find((k) => secilenler.has(k.id))
   const statuDegistir = (durum: string) => {
-    setKayitlar((prev) => prev.map((k) => secilenler.has(k.id) ? { ...k, durum } : k))
+    setKayitlar((prev) => prev.map((k) => {
+      if (!secilenler.has(k.id)) return k
+      const atanan =
+        durum === "Acente Revizyonunda" ? (k.acenteAdi || "Emre Acentelik") :
+        durum === GM ? "Genel Müdürlük / GM_UZMAN" :
+        k.atanan
+      return { ...k, durum, atanan }
+    }))
     setSecilenler(new Set())
   }
 
@@ -8416,6 +8458,8 @@ function FiloUretimPage({
     if (!kayit) return
     setDuzenlenenKayit(kayit)
     setKayitModu("normal")
+    setTalepModu(isTalepKaydi(kayit))
+    setYeniTeklifModu(!isTalepKaydi(kayit) && acenteMi)
     setYeniKayitAcik(true)
   }
 
@@ -8433,36 +8477,25 @@ function FiloUretimPage({
       ...(gmMi ? ["Havuz"] : []),
       "Sözleşme Adı",
       "Teklif No",
-      "Poliçe No",
-      "Versiyon",
-      "Yenileme",
-      "Ürün Adı",
-      "Poliçe Tipi",
-      "Başlangıç",
-      "Bitiş",
+      ...((bolgeMi || gmMi) ? ["Talep Tipi", "SLA Durumu"] : []),
       "Teklif Geçerlilik",
       "Kullanıcı",
       "Durum",
-      "Atanan",
       "Yaratan",
     ]
-    const satirlar = filtreliKayitlar.map((kayit) => [
-      ...(gmMi ? [isTeklifYeniHavuzda(kayit) ? "1. Yeni Teklifler Havuzu" : "2. Teklifler Havuzu"] : []),
-      kayit.sozlesmeAdi,
-      kayit.sozlesmeNo,
-      kayit.policeNo ?? "",
-      kayit.versiyon,
-      kayit.yenileme,
-      kayit.urunAdi,
-      kayit.policeTipi,
-      kayit.baslangic,
-      kayit.bitis,
-      kayit.policeNo ? "—" : kayit.teklifGecerlilikTarihi ?? "",
-      kayit.kullanici,
-      kayit.durum,
-      kayit.atanan || "—",
-      kayit.yaratan,
-    ])
+    const satirlar = filtreliKayitlar.map((kayit) => {
+      const sla = hesaplaSlaBilgisi(kayit)
+      return [
+        ...(gmMi ? [isTeklifYeniHavuzda(kayit) ? "1. Yeni Teklifler Havuzu" : "2. Teklifler Havuzu"] : []),
+        kayit.sozlesmeAdi,
+        kayit.sozlesmeNo,
+        ...((bolgeMi || gmMi) ? [isTalepKaydi(kayit) ? "Talep" : "Yeni Teklif", sla.metin] : []),
+        kayit.policeNo ? "—" : kayit.teklifGecerlilikTarihi ?? "",
+        kayit.kullanici,
+        kayit.durum,
+        kayit.yaratan,
+      ]
+    })
     const csv = [basliklar, ...satirlar].map((satir) => satir.map((hucre) => `"${String(hucre).replace(/"/g, '""')}"`).join(",")).join("\n")
     const link = document.createElement("a")
     link.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }))
@@ -8483,12 +8516,16 @@ function FiloUretimPage({
           setDuzenlenenKayit(goruntulenenKayit)
           setGoruntulenenKayit(null)
           setKayitModu("ek")
+          setYeniTeklifModu(false)
+          setTalepModu(false)
           setYeniKayitAcik(true)
         }}
         onRevizyon={() => {
           setDuzenlenenKayit(goruntulenenKayit)
           setGoruntulenenKayit(null)
           setKayitModu("normal")
+          setTalepModu(isTalepKaydi(goruntulenenKayit))
+          setYeniTeklifModu(!isTalepKaydi(goruntulenenKayit) && acenteMi)
           setYeniKayitAcik(true)
         }}
         acenteMi={acenteMi}
@@ -8506,11 +8543,16 @@ function FiloUretimPage({
         initialKayit={duzenlenenKayit}
         kayitModu={kayitModu}
         sozlesmeModu={kayitModu === "ek"}
+        yeniTeklifModu={yeniTeklifModu}
+        talepModu={talepModu}
+        sozlesmeler={sozlesmeler}
         acenteMi={acenteMi}
         bolgeMi={bolgeMi}
         gmMi={gmMi}
         onBack={() => {
           setYeniKayitAcik(false)
+          setYeniTeklifModu(false)
+          setTalepModu(false)
           setDuzenlenenKayit(null)
           setKayitModu("normal")
         }}
@@ -8532,6 +8574,8 @@ function FiloUretimPage({
               : [yeni, ...prev]
           )
           setYeniKayitAcik(false)
+          setYeniTeklifModu(false)
+          setTalepModu(false)
           setDuzenlenenKayit(null)
           setKayitModu("normal")
           setSecilenler(new Set())
@@ -8705,8 +8749,16 @@ function FiloUretimPage({
               </div>
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 <button onClick={() => setUygulananFiltreler(filtreler)} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Filtrele</button>
-                <button onClick={() => { setFiltreler(bosFiloFiltreleri); setUygulananFiltreler(bosFiloFiltreleri) }} className="rounded-lg border border-gray-200 px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50">Temizle</button>
-                <button onClick={() => filtreGuncelle("kontakAdi", filtreler.kontakNo ? "Hakan Demir" : "")} className="ml-auto rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">Kontak Arama</button>
+                <button
+                  onClick={() => {
+                    const no = filtreler.kontakNo.trim()
+                    const ad = no === "1111" ? "Gayrimenkul" : no === "2222" ? "Gayrimenkul Yatırım A.Ş." : no === "3333" ? "Gayrimenkul Geliştirme A.Ş." : (no ? "Hakan Demir" : "")
+                    filtreGuncelle("kontakAdi", ad)
+                  }}
+                  className="ml-auto rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  Kontak Arama
+                </button>
               </div>
             </div>
           )}
@@ -8715,47 +8767,94 @@ function FiloUretimPage({
         <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => { setDuzenlenenKayit(null); setKayitModu("normal"); setYeniKayitAcik(true) }} title="Yeni kayıt" className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-blue-600 hover:bg-blue-50">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 5v14M5 12h14" strokeLinecap="round" /></svg>
-              </button>
+              {acenteMi ? (
+                <div className="relative" ref={yeniMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setYeniMenuAcik((acik) => !acik)}
+                    title="Yeni kayıt"
+                    aria-expanded={yeniMenuAcik}
+                    aria-haspopup="menu"
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                      yeniMenuAcik
+                        ? "border-blue-400 bg-blue-50 text-blue-700 ring-2 ring-blue-100"
+                        : "border-gray-200 text-blue-600 hover:bg-blue-50"
+                    }`}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      className={`transition-transform duration-150 ${yeniMenuAcik ? "rotate-45" : ""}`}
+                    >
+                      <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+                    </svg>
+                  </button>
+                  {yeniMenuAcik && (
+                    <div
+                      role="menu"
+                      className="absolute left-0 top-full z-30 mt-1.5 min-w-[180px] overflow-hidden rounded-xl border border-gray-200 bg-white p-1 shadow-lg ring-1 ring-black/5"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setYeniMenuAcik(false)
+                          setDuzenlenenKayit(null)
+                          setKayitModu("normal")
+                          setTalepModu(false)
+                          setYeniTeklifModu(true)
+                          setYeniKayitAcik(true)
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-gray-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-blue-600">
+                          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" strokeLinecap="round" strokeLinejoin="round" />
+                          <polyline points="14 2 14 8 20 8" strokeLinecap="round" strokeLinejoin="round" />
+                          <path d="M12 18v-6M9 15h6" strokeLinecap="round" />
+                        </svg>
+                        <span>Yeni teklif</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setYeniMenuAcik(false)
+                          setDuzenlenenKayit(null)
+                          setKayitModu("normal")
+                          setYeniTeklifModu(false)
+                          setTalepModu(true)
+                          setYeniKayitAcik(true)
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-gray-700 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-blue-600">
+                          <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" strokeLinecap="round" strokeLinejoin="round" />
+                          <rect x="9" y="3" width="6" height="4" rx="1" strokeLinecap="round" strokeLinejoin="round" />
+                          <path d="M9 12h6M9 16h4" strokeLinecap="round" />
+                        </svg>
+                        <span>Talep</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button onClick={() => { setDuzenlenenKayit(null); setKayitModu("normal"); setYeniKayitAcik(true) }} title="Yeni kayıt" className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-blue-600 hover:bg-blue-50">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 5v14M5 12h14" strokeLinecap="round" /></svg>
+                </button>
+              )}
               <button onClick={duzenlemeyiAc} title="Kaydı güncelle" disabled={secilenler.size !== 1} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4z" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
               <button onClick={() => goruntulemeyiAc("sozlesme")} title="Görüntüle" disabled={secilenler.size !== 1} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.5" /></svg>
               </button>
-              <button
-                onClick={() => goruntulemeyiAc("mesajlasma")}
-                title="Mesajlaşma ve teklif atama ekranını aç"
-                disabled={secilenler.size !== 1}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-              >
-                <span className="text-xs">💬</span> Mesajlaşma &amp; Atama
-              </button>
-              <button
-                onClick={() => {
-                  if (secili && hasTeklifCiktisi(secili)) {
-                    setTeklifCiktisiModalKayit(secili)
-                  }
-                }}
-                title={secili && hasTeklifCiktisi(secili) ? "Resmi Teklif Çıktısını Görüntüle ve Yazdır (Tüm kullanıcılar görebilir)" : "Teklif çıktısı için Genel Müdürlük tarafından fiyat/prim girilmiş olmalıdır"}
-                disabled={secilenler.size !== 1 || !hasTeklifCiktisi(secili)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-gradient-to-r from-blue-600 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:from-blue-700 hover:to-indigo-700 disabled:opacity-30 disabled:pointer-events-none transition-all"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="16" y1="13" x2="8" y2="13" />
-                  <line x1="16" y1="17" x2="8" y2="17" />
-                </svg>
-                <span>Teklif Çıktısı</span>
-                {secili && hasTeklifCiktisi(secili) && (
-                  <span className="ml-0.5 rounded-full bg-white/25 px-1.5 py-0.2 text-[10px] font-bold">Hazır</span>
-                )}
-              </button>
-              <button onClick={secileniKopyala} disabled={secilenler.size !== 1} className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-30">Kopyala</button>
               {bolgeMi && secili?.durum === BOLGE && (
                 <>
+                  <button onClick={() => statuDegistir("Acente Revizyonunda")} className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-700 hover:bg-orange-100">Acenteye Gönder</button>
                   <button onClick={() => statuDegistir(GM)} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">GM'ye Gönder</button>
                   <button onClick={() => statuDegistir("Reddedildi")} className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100">Reddet</button>
                 </>
@@ -8819,7 +8918,7 @@ function FiloUretimPage({
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
                   {gmMi && <th className="px-3 py-3 text-left font-semibold whitespace-nowrap">Havuz</th>}
-                  {["Sözleşme Adı", "Teklif No", "Poliçe No", "Versiyon", "Yenileme", "Ürün Adı", "Poliçe Tipi", "Başlangıç", "Bitiş", "Teklif Geçerlilik", "Kullanıcı", "Durum", "Teklif Çıktısı", "Atanan", "Yaratan"].map((baslik) => (
+                  {["Sözleşme Adı", "Teklif No", ...((bolgeMi || gmMi) ? ["Talep Tipi", "SLA Durumu"] : []), "Teklif Geçerlilik", "Kullanıcı", "Durum", "Yaratan"].map((baslik) => (
                     <th key={baslik} className="px-3 py-3 text-left font-semibold whitespace-nowrap">{baslik}</th>
                   ))}
                   {gmMi && <th className="px-3 py-3 text-right font-semibold whitespace-nowrap text-emerald-800">İşlem</th>}
@@ -8828,12 +8927,12 @@ function FiloUretimPage({
               <tbody>
                 {filtreliKayitlar.length === 0 ? (
                   <tr>
-                    <td colSpan={gmMi ? 17 : 15} className="py-14 text-center">
+                    <td colSpan={6 + ((bolgeMi || gmMi) ? 2 : 0) + (gmMi ? 2 : 0)} className="py-14 text-center">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 text-base font-bold">📄</div>
                         <p className="text-sm font-medium text-gray-500">Listelenecek teklif kaydı bulunamadı.</p>
                         <button
-                          onClick={() => { setDuzenlenenKayit(null); setKayitModu("normal"); setYeniKayitAcik(true) }}
+                          onClick={() => { setDuzenlenenKayit(null); setKayitModu("normal"); setTalepModu(false); setYeniTeklifModu(acenteMi); setYeniKayitAcik(true) }}
                           className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-brand-red hover:bg-brand-red-dark text-white px-3.5 py-1.5 text-xs font-semibold shadow-xs transition-colors"
                         >
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 5v14M5 12h14" strokeLinecap="round" /></svg>
@@ -8866,13 +8965,46 @@ function FiloUretimPage({
                     )}
                     <td className="px-3 py-3 font-semibold text-blue-700 whitespace-nowrap">{kayit.sozlesmeAdi}</td>
                     <td className="px-3 py-3 font-mono text-gray-700">{kayit.sozlesmeNo}</td>
-                    <td className="px-3 py-3 font-mono text-gray-700 whitespace-nowrap">{kayit.policeNo || "—"}</td>
-                    <td className="px-3 py-3 text-right text-gray-600">{kayit.versiyon}</td>
-                    <td className="px-3 py-3 text-right text-gray-600">{kayit.yenileme}</td>
-                    <td className="px-3 py-3 text-gray-700">{kayit.urunAdi}</td>
-                    <td className="px-3 py-3 text-gray-700 whitespace-nowrap">{kayit.policeTipi}</td>
-                    <td className="px-3 py-3 text-gray-600 whitespace-nowrap">{kayit.baslangic}</td>
-                    <td className="px-3 py-3 text-gray-600 whitespace-nowrap">{kayit.bitis}</td>
+                    {(bolgeMi || gmMi) && (
+                      <>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          {isTalepKaydi(kayit) ? (
+                            <span
+                              className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700"
+                              title={kayit.talepTipi && kayit.talepTipi !== "Talep" ? `Talep Tipi: ${kayit.talepTipi}` : "Talep"}
+                            >
+                              Talep
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                              Yeni Teklif
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          {(() => {
+                            const sla = hesaplaSlaBilgisi(kayit)
+                            return (
+                              <div className="flex flex-col gap-1 min-w-[130px]">
+                                <div className="flex items-center justify-between text-[11px] font-semibold">
+                                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md ${sla.bgRenk} ${sla.borderRenk} ${sla.renk} border shadow-2xs text-[10px]`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${sla.durum === "asildi" ? "bg-red-500 animate-ping" : sla.durum === "kritik" ? "bg-amber-500 animate-pulse" : "bg-emerald-500"}`} />
+                                    {sla.metin}
+                                  </span>
+                                  <span className="text-[10px] text-gray-400 font-mono ml-1">{sla.hedefSaat}s</span>
+                                </div>
+                                <div className="w-full bg-gray-100 rounded-full h-1 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all ${sla.durum === "asildi" ? "bg-red-500" : sla.durum === "kritik" ? "bg-amber-500" : "bg-emerald-500"}`}
+                                    style={{ width: `${sla.durum === "asildi" ? 100 : sla.yuzde}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )
+                          })()}
+                        </td>
+                      </>
+                    )}
                     <td className="px-3 py-3 whitespace-nowrap font-medium text-amber-700">
                       {kayit.policeNo ? "—" : kayit.teklifGecerlilikTarihi ?? new Date(Date.now() + 15 * 86400000).toLocaleDateString("tr-TR")}
                     </td>
@@ -8908,46 +9040,6 @@ function FiloUretimPage({
                                   ? "border-red-200 bg-red-50 text-red-700"
                                   : "border-blue-200 bg-blue-50 text-blue-700"
                         }`}>{kayit.durum}</span>
-                      )}
-                    </td>
-                    {/* Teklif Çıktısı Rozeti / Butonu - Herkes Görüntüleyebilir */}
-                    <td className="px-3 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {hasTeklifCiktisi(kayit) ? (
-                        <button
-                          onClick={() => setTeklifCiktisiModalKayit(kayit)}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-1 text-[11px] font-bold shadow-2xs transition-colors"
-                          title="Resmi Teklif Çıktısını Görüntüle ve Yazdır (Tüm kullanıcılar görebilir)"
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                            <polyline points="14 2 14 8 20 8" />
-                            <line x1="16" y1="13" x2="8" y2="13" />
-                            <line x1="16" y1="17" x2="8" y2="17" />
-                          </svg>
-                          <span>Teklif Çıktısı</span>
-                          {kayit.primDetaylari?.fiyat && (
-                            <span className="font-mono text-[10px] text-blue-900 bg-blue-200/70 rounded px-1">
-                              {kayit.primDetaylari.fiyat.toLocaleString("tr-TR")} ₺
-                            </span>
-                          )}
-                        </button>
-                      ) : (
-                        <span
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400 bg-gray-50 border border-dashed border-gray-200 rounded px-2 py-0.5"
-                          title="Genel Müdürlük tarafından fiyat/prim girildiğinde teklif çıktısı otomatik oluşturulacaktır"
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                          Fiyat Bekleniyor
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      {kayit.atanan ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-gray-100 border border-gray-200 px-2 py-0.5 font-semibold text-gray-700 text-[11px]">
-                          {kayit.atanan}
-                        </span>
-                      ) : (
-                        <span className="text-gray-400">—</span>
                       )}
                     </td>
                     <td className="px-3 py-3 font-mono text-gray-600">{kayit.yaratan}</td>
@@ -9174,6 +9266,124 @@ const baslangicSozlesmeler: SozlesmeKaydi[] = [
           ekNo: "1",
           baslangic: "01/04/2026",
           bitis: "01/10/2026",
+        },
+      ],
+    },
+  },
+  {
+    id: 9003,
+    sozlesmeNo: "SZL-2026-00615",
+    sozlesmeAdi: "Gayrimenkul Yatırım A.Ş. Filo Kasko Sözleşmesi",
+    musteriUnvani: "Gayrimenkul Yatırım A.Ş.",
+    vknTckn: "2222",
+    talepTipi: "Kurumsal Filo Sözleşmesi",
+    brans: "Kasko",
+    aracAdedi: 14,
+    olusturulmaTarihi: "01/03/2026",
+    baslangic: "01/03/2026",
+    bitis: "01/03/2027",
+    durum: "Aktif",
+    ozelIndirim: "12",
+    filoVerisi: {
+      id: 9003,
+      sozlesmeAdi: "Gayrimenkul Yatırım A.Ş. Filo Kasko Sözleşmesi",
+      sozlesmeNo: "SZL-2026-00615",
+      policeNo: "SZL-2026-00615/00",
+      versiyon: 1,
+      yenileme: 0,
+      urunAdi: "Kasko",
+      policeTipi: "Otomobil (Sürücü Dahil 9 Koltuk)",
+      baslangic: "01/03/2026",
+      bitis: "01/03/2027",
+      kullanici: "GM_UZMAN",
+      durum: "Sözleşme Poliçe",
+      onayStatusu: "Onaylandı",
+      onaylayan: "Genel Müdürlük",
+      onayTarihi: "01/03/2026",
+      yaratan: "GM_UZMAN",
+      atanan: "GM_UZMAN",
+      acenteAdi: "Emre Acentelik",
+      kontakNo: "2222",
+      kontakAdi: "Gayrimenkul Yatırım A.Ş.",
+      kontaklar: [{ id: 1, no: "2222", ad: "Gayrimenkul Yatırım A.Ş." }],
+      acenteler: [{ kod: "320000", unvan: "Emre Acentelik", anaAcente: true }],
+      araclar: [{
+        ...bosFiloAraci,
+        id: 1,
+        kullanimTipi: "Otomobil (Sürücü Dahil 9 Koltuk)",
+        primTipi: "Özel İndirim",
+        indirimYuzdesi: "12",
+      }],
+      tarihce: [
+        {
+          id: 1,
+          tarih: "01.03.2026 11:00",
+          islem: "Sözleşme Oluşturuldu (Ek 0)",
+          aciklama: "SZL-2026-00615 numaralı sözleşme ilk oluşturuldu (Ek 0).",
+          kullanici: "GM_UZMAN",
+          tur: "police",
+          numara: "SZL-2026-00615",
+          ekNo: "0",
+          baslangic: "01/03/2026",
+          bitis: "01/03/2027",
+        },
+      ],
+    },
+  },
+  {
+    id: 9004,
+    sozlesmeNo: "SZL-2026-00616",
+    sozlesmeAdi: "Gayrimenkul Yatırım A.Ş. Filo Trafik Sözleşmesi",
+    musteriUnvani: "Gayrimenkul Yatırım A.Ş.",
+    vknTckn: "2222",
+    talepTipi: "Kurumsal Filo Sözleşmesi",
+    brans: "Trafik",
+    aracAdedi: 14,
+    olusturulmaTarihi: "01/03/2026",
+    baslangic: "01/03/2026",
+    bitis: "01/03/2027",
+    durum: "Aktif",
+    filoVerisi: {
+      id: 9004,
+      sozlesmeAdi: "Gayrimenkul Yatırım A.Ş. Filo Trafik Sözleşmesi",
+      sozlesmeNo: "SZL-2026-00616",
+      policeNo: "SZL-2026-00616/00",
+      versiyon: 1,
+      yenileme: 0,
+      urunAdi: "Trafik",
+      policeTipi: "Otomobil (Sürücü Dahil 9 Koltuk)",
+      baslangic: "01/03/2026",
+      bitis: "01/03/2027",
+      kullanici: "GM_UZMAN",
+      durum: "Sözleşme Poliçe",
+      onayStatusu: "Onaylandı",
+      onaylayan: "Genel Müdürlük",
+      onayTarihi: "01/03/2026",
+      yaratan: "GM_UZMAN",
+      atanan: "GM_UZMAN",
+      acenteAdi: "Emre Acentelik",
+      kontakNo: "2222",
+      kontakAdi: "Gayrimenkul Yatırım A.Ş.",
+      kontaklar: [{ id: 1, no: "2222", ad: "Gayrimenkul Yatırım A.Ş." }],
+      acenteler: [{ kod: "320000", unvan: "Emre Acentelik", anaAcente: true }],
+      araclar: [{
+        ...bosFiloAraci,
+        id: 1,
+        kullanimTipi: "Otomobil (Sürücü Dahil 9 Koltuk)",
+        primTipi: "Tarife",
+      }],
+      tarihce: [
+        {
+          id: 1,
+          tarih: "01.03.2026 11:15",
+          islem: "Sözleşme Oluşturuldu (Ek 0)",
+          aciklama: "SZL-2026-00616 numaralı sözleşme ilk oluşturuldu (Ek 0).",
+          kullanici: "GM_UZMAN",
+          tur: "police",
+          numara: "SZL-2026-00616",
+          ekNo: "0",
+          baslangic: "01/03/2026",
+          bitis: "01/03/2027",
         },
       ],
     },
