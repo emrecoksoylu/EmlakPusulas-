@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState } from "react"
 import { tramerVerileri, type TramerKayit } from "./tramerData"
+import {
+  GM_YETKILI_LISTESI,
+  GmYetkiliOnayBanner,
+  GmYetkiliOnayKuyrugu,
+  YetkiliOnayiModal,
+  getGmYetkiliBilgisi,
+  gmBekleyenIslemSayisi,
+  indirimYetkiAsimiVarMi,
+  onayliIndirimKapsiyorMu,
+  parseIndirimOrani,
+  type GmOnayFormCiktisi,
+  type GmYetkiliOnayTalebi,
+  type GmYetkiliSeviyesi,
+} from "./gmApproval"
 
 // ── types ──────────────────────────────────────────────────────────────────
 type KullaniciTuru = "acente" | "bolge" | "gm" | null
@@ -182,8 +196,13 @@ const KULLANICI_AD_MAP: Record<NonNullable<KullaniciTuru>, string> = {
   gm: "GM Kullanıcısı",
 }
 
-function GirisEkrani({ onGiris }: { onGiris: (tur: KullaniciTuru, ad: string) => void }) {
+function GirisEkrani({
+  onGiris,
+}: {
+  onGiris: (tur: KullaniciTuru, ad: string, gmSeviye?: GmYetkiliSeviyesi) => void
+}) {
   const [secilenTur, setSecilenTur] = useState<KullaniciTuru>(null)
+  const [secilenGmSeviye, setSecilenGmSeviye] = useState<GmYetkiliSeviyesi>("gm_yetkili_1")
   const [hata, setHata] = useState("")
 
   const turBilgileri: { tur: NonNullable<KullaniciTuru>; label: string; ikon: React.ReactNode; aciklama: string }[] = [
@@ -221,6 +240,11 @@ function GirisEkrani({ onGiris }: { onGiris: (tur: KullaniciTuru, ad: string) =>
 
   const handleGiris = () => {
     if (!secilenTur) { setHata("Lütfen kullanıcı türünü seçiniz."); return }
+    if (secilenTur === "gm") {
+      const yetkili = getGmYetkiliBilgisi(secilenGmSeviye)
+      onGiris("gm", yetkili.ad, secilenGmSeviye)
+      return
+    }
     onGiris(secilenTur, KULLANICI_AD_MAP[secilenTur])
   }
 
@@ -279,7 +303,7 @@ function GirisEkrani({ onGiris }: { onGiris: (tur: KullaniciTuru, ad: string) =>
               {turBilgileri.map((t) => (
                 <button
                   key={t.tur}
-                  onClick={() => setSecilenTur(t.tur)}
+                  onClick={() => { setSecilenTur(t.tur); setHata("") }}
                   className={`flex flex-col items-center gap-2 p-3 rounded-xl border-2 transition-all ${
                     secilenTur === t.tur
                       ? "border-blue-600 bg-blue-50 text-blue-700"
@@ -292,6 +316,50 @@ function GirisEkrani({ onGiris }: { onGiris: (tur: KullaniciTuru, ad: string) =>
               ))}
             </div>
           </div>
+
+          {/* Genel Müdürlük Yetkili Seviye Seçimi */}
+          {secilenTur === "gm" && (
+            <div className="mb-6 rounded-xl border border-gray-200 bg-white p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
+                  Genel Müdürlük Yetkili Seçimi
+                </p>
+                <span className="text-[11px] text-gray-400">Özel İndirim Yetkisi</span>
+              </div>
+              <div className="space-y-2">
+                {GM_YETKILI_LISTESI.map((yetkili) => {
+                  const aktif = secilenGmSeviye === yetkili.id
+                  return (
+                    <button
+                      key={yetkili.id}
+                      type="button"
+                      onClick={() => setSecilenGmSeviye(yetkili.id)}
+                      className={`w-full text-left p-3 rounded-lg border transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                        aktif
+                          ? "border-slate-800 bg-gray-50"
+                          : "border-gray-200 bg-white hover:border-gray-300"
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-gray-900">{yetkili.ad}</span>
+                          <span className="rounded bg-gray-100 border border-gray-200 px-2 py-0.5 text-[10px] font-medium text-gray-600">
+                            {yetkili.yetkiEtiketi}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-gray-500 mt-0.5">{yetkili.aciklama}</p>
+                      </div>
+                      <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        aktif ? "border-slate-800" : "border-gray-300"
+                      }`}>
+                        {aktif && <div className="w-2 h-2 rounded-full bg-slate-800" />}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {hata && (
             <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5 text-xs text-red-700 mt-2">
@@ -3261,6 +3329,8 @@ interface FiloUretimKaydi {
   slaKalanDakika?: number
   slaGirisZamani?: string
   sozlesmeDurumu?: string
+  gmYetkiliOnay?: GmYetkiliOnayTalebi
+  gmYetkiliOnayGecmisi?: GmYetkiliOnayTalebi[]
   kayitTuru?: "yeni-teklif" | "talep"
   talepTipi?: string
   seciliSozlesmeler?: Array<{
@@ -4341,7 +4411,219 @@ function AcenteTeminatServis({ deger, guncelle, inputCls, labelCls }: AcenteEkPr
   )
 }
 
-function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "normal", acenteMi = false, bolgeMi = false, gmMi = false, sozlesmeModu = false, yeniTeklifModu = false, talepModu = false, sozlesmeler = [] }: {
+function yetkiliOnayiTalebiUygula(
+  kayit: FiloUretimKaydi,
+  aktifGmSeviye: GmYetkiliSeviyesi,
+  talepEdilenIndirim: number,
+  veri: GmOnayFormCiktisi,
+  kaynak: "prim" | "revizyon" | "sozlesme",
+  ekPrimBilgisi?: GmYetkiliOnayTalebi["ekPrimBilgisi"],
+): FiloUretimKaydi {
+  const simdi = new Date().toLocaleString("tr-TR")
+  const gonderenBilgi = getGmYetkiliBilgisi(aktifGmSeviye)
+  const hedefBilgi = getGmYetkiliBilgisi(veri.hedefSeviye)
+  const eskalasyonMu =
+    kayit.gmYetkiliOnay?.durum === "Onay Bekliyor" &&
+    kayit.gmYetkiliOnay.hedefSeviye === aktifGmSeviye
+
+  const ilkGonderenSeviye = eskalasyonMu ? kayit.gmYetkiliOnay!.ilkGonderenSeviye : aktifGmSeviye
+  const ilkGonderenAd = eskalasyonMu ? kayit.gmYetkiliOnay!.ilkGonderenAd : gonderenBilgi.ad
+
+  const yeniOnay: GmYetkiliOnayTalebi = {
+    id: Date.now(),
+    gonderenSeviye: aktifGmSeviye,
+    gonderenAd: gonderenBilgi.ad,
+    ilkGonderenSeviye,
+    ilkGonderenAd,
+    hedefSeviye: veri.hedefSeviye,
+    hedefAd: hedefBilgi.ad,
+    talepEdilenIndirim,
+    sozlesmeMevcutSartlari: veri.sozlesmeMevcutSartlari,
+    kanalAdedi: veri.kanalAdedi,
+    kanalinTalebi: veri.kanalinTalebi,
+    yorum: veri.yorum,
+    durum: "Onay Bekliyor",
+    gonderimTarihi: simdi,
+    kaynak,
+    ekPrimBilgisi: ekPrimBilgisi ?? kayit.gmYetkiliOnay?.ekPrimBilgisi,
+  }
+
+  return {
+    ...kayit,
+    durum: "Yetkili Onayı Bekliyor",
+    atanan: hedefBilgi.ad,
+    onayStatusu: "Onay Bekliyor",
+    ozelIndirim: String(talepEdilenIndirim),
+    gmYetkiliOnay: yeniOnay,
+    gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), yeniOnay],
+    tarihce: [
+      ...(kayit.tarihce ?? []),
+      {
+        id: Date.now(),
+        tarih: simdi,
+        islem: eskalasyonMu
+          ? `${gonderenBilgi.ad} Talebi ${hedefBilgi.ad} Onayına İletti`
+          : "Teklif Revizyon Yetkili Onayına Gönderildi",
+        aciklama: `${gonderenBilgi.ad} tarafından %${talepEdilenIndirim} özel indirim talebi ${hedefBilgi.ad} onayına gönderildi. Kanal adedi: ${veri.kanalAdedi}. Kanalın talebi: ${veri.kanalinTalebi}`,
+        kullanici: gonderenBilgi.ad,
+        tur: "revizyon",
+        numara: kayit.sozlesmeNo,
+      },
+    ],
+  }
+}
+
+function yetkiliOnayiOnaylaUygula(
+  kayit: FiloUretimKaydi,
+  aktifGmSeviye: GmYetkiliSeviyesi,
+  onayciNotu: string,
+): FiloUretimKaydi {
+  const onay = kayit.gmYetkiliOnay
+  if (!onay) return kayit
+  const simdi = new Date().toLocaleString("tr-TR")
+  const onayciBilgi = getGmYetkiliBilgisi(aktifGmSeviye)
+
+  const guncelOnay: GmYetkiliOnayTalebi = {
+    ...onay,
+    durum: "Onaycı Onayladı",
+    onayciKararTarihi: simdi,
+    onayciNotu: onayciNotu || undefined,
+    onayciAd: onayciBilgi.ad,
+  }
+
+  return {
+    ...kayit,
+    durum: "Onaycı Onayladı (Gönderen Onayı Bekliyor)",
+    atanan: onay.ilkGonderenAd,
+    onayStatusu: "Onay Bekliyor",
+    gmYetkiliOnay: guncelOnay,
+    gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), guncelOnay],
+    tarihce: [
+      ...(kayit.tarihce ?? []),
+      {
+        id: Date.now(),
+        tarih: simdi,
+        islem: `${onayciBilgi.ad} Yetkili Onayı Verdi`,
+        aciklama: `%${onay.talepEdilenIndirim} özel indirim talebi ${onayciBilgi.ad} tarafından onaylandı.${onayciNotu ? ` Not: ${onayciNotu}.` : ""} Teklif, nihai onay için gönderen ${onay.ilkGonderenAd} kullanıcısına iletildi.`,
+        kullanici: onayciBilgi.ad,
+        tur: "revizyon",
+        numara: kayit.sozlesmeNo,
+      },
+    ],
+  }
+}
+
+function yetkiliOnayiReddetUygula(
+  kayit: FiloUretimKaydi,
+  aktifGmSeviye: GmYetkiliSeviyesi,
+  onayciNotu: string,
+): FiloUretimKaydi {
+  const onay = kayit.gmYetkiliOnay
+  if (!onay) return kayit
+  const simdi = new Date().toLocaleString("tr-TR")
+  const onayciBilgi = getGmYetkiliBilgisi(aktifGmSeviye)
+
+  const guncelOnay: GmYetkiliOnayTalebi = {
+    ...onay,
+    durum: "Reddedildi",
+    onayciKararTarihi: simdi,
+    onayciNotu: onayciNotu || "Özel indirim talebi onaylanmadı.",
+    onayciAd: onayciBilgi.ad,
+  }
+
+  return {
+    ...kayit,
+    durum: "Yetkili Onayı Reddedildi",
+    atanan: onay.ilkGonderenAd,
+    onayStatusu: "Reddedildi",
+    gmYetkiliOnay: guncelOnay,
+    gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), guncelOnay],
+    tarihce: [
+      ...(kayit.tarihce ?? []),
+      {
+        id: Date.now(),
+        tarih: simdi,
+        islem: `${onayciBilgi.ad} Yetkili Onayını Reddetti`,
+        aciklama: `%${onay.talepEdilenIndirim} özel indirim talebi ${onayciBilgi.ad} tarafından reddedildi.${onayciNotu ? ` Gerekçe: ${onayciNotu}` : ""}`,
+        kullanici: onayciBilgi.ad,
+        tur: "revizyon",
+        numara: kayit.sozlesmeNo,
+      },
+    ],
+  }
+}
+
+function gonderenTeklifiOnaylaUygula(
+  kayit: FiloUretimKaydi,
+  aktifGmSeviye: GmYetkiliSeviyesi,
+  overridePrim?: {
+    indirimOrani?: number
+    netPrim?: string
+    brutPrim?: string
+    komisyonOrani?: string
+    aciklama?: string
+  },
+): FiloUretimKaydi {
+  const onay = kayit.gmYetkiliOnay
+  if (!onay) return kayit
+  const simdi = new Date().toLocaleString("tr-TR")
+  const gonderenBilgi = getGmYetkiliBilgisi(aktifGmSeviye)
+  const nihaiIndirim = overridePrim?.indirimOrani ?? onay.talepEdilenIndirim
+  const onayciAd = onay.onayciAd || onay.hedefAd
+
+  const guncelOnay: GmYetkiliOnayTalebi = {
+    ...onay,
+    durum: "Gönderen Onayladı",
+    gonderenOnayTarihi: simdi,
+  }
+
+  return {
+    ...kayit,
+    durum: "Onaylandı",
+    onayStatusu: "Onaylandı",
+    onaylayan: `${gonderenBilgi.ad} (${onayciAd} Yetkili Onaylı)`,
+    onayTarihi: simdi,
+    atanan: gonderenBilgi.ad,
+    ozelIndirim: String(nihaiIndirim),
+    teklifCiktisiOlusturuldu: true,
+    teklifCiktisiTarihi: simdi,
+    primDetaylari: {
+      primTipi: "Özel İndirim",
+      fiyat: `%${nihaiIndirim}`,
+      netPrim: overridePrim?.netPrim || onay.ekPrimBilgisi?.netPrim || kayit.primDetaylari?.netPrim || "₺386.363,64",
+      brutPrim: overridePrim?.brutPrim || onay.ekPrimBilgisi?.brutPrim || kayit.primDetaylari?.brutPrim || "₺425.000,00",
+      komisyonOrani: overridePrim?.komisyonOrani || onay.ekPrimBilgisi?.komisyonOrani || kayit.primDetaylari?.komisyonOrani || "%12",
+      aciklama:
+        overridePrim?.aciklama ||
+        onay.ekPrimBilgisi?.aciklama ||
+        kayit.primDetaylari?.aciklama ||
+        `${onayciAd} yetkili onayı sonrası teklifi gönderen ${gonderenBilgi.ad} tarafından %${nihaiIndirim} özel indirim ile onaylandı.`,
+      belirleyen: `${gonderenBilgi.ad} (${onayciAd} Yetkili Onaylı)`,
+      belirlenmeTarihi: simdi,
+    },
+    araclar: kayit.araclar?.map((a, idx) =>
+      a.primTipi === "Özel İndirim" || idx === 0
+        ? { ...a, primTipi: "Özel İndirim", indirimYuzdesi: String(nihaiIndirim) }
+        : a,
+    ),
+    gmYetkiliOnay: guncelOnay,
+    gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), guncelOnay],
+    tarihce: [
+      ...(kayit.tarihce ?? []),
+      {
+        id: Date.now(),
+        tarih: simdi,
+        islem: "Teklif Gönderen Tarafından Onaylandı",
+        aciklama: `%${nihaiIndirim} özel indirimli teklif, ${onayciAd} yetkili onayı sonrasında teklifi gönderen ${gonderenBilgi.ad} tarafından onaylandı ve Teklif Çıktısı oluşturuldu.`,
+        kullanici: gonderenBilgi.ad,
+        tur: "teklif",
+        numara: kayit.sozlesmeNo,
+      },
+    ],
+  }
+}
+
+function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "normal", acenteMi = false, bolgeMi = false, gmMi = false, gmYetkiliSeviyesi = "gm_yetkili_1", sozlesmeModu = false, yeniTeklifModu = false, talepModu = false, sozlesmeler = [] }: {
   onBack: () => void
   onSave: (kayit: FiloUretimKaydi) => void
   initialKayit?: FiloUretimKaydi | null
@@ -4349,6 +4631,7 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
   acenteMi?: boolean
   bolgeMi?: boolean
   gmMi?: boolean
+  gmYetkiliSeviyesi?: GmYetkiliSeviyesi
   sozlesmeModu?: boolean
   yeniTeklifModu?: boolean
   talepModu?: boolean
@@ -4533,6 +4816,22 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
   }
   const [hata, setHata] = useState("")
   const [aktifAdim, setAktifAdim] = useState<1 | 2 | 3 | 4>(1)
+  const [yetkiliOnayiModalAcik, setYetkiliOnayiModalAcik] = useState(false)
+  const [yetkiliOnayiOrani, setYetkiliOnayiOrani] = useState(0)
+  const aktifGmBilgi = getGmYetkiliBilgisi(gmYetkiliSeviyesi)
+  const formIndirimOrani = aracFormu.primTipi === "Özel İndirim" ? parseIndirimOrani(aracFormu.indirimYuzdesi) : null
+  const araclardakiMaxIndirim = araclar.reduce<number | null>((max, arac) => {
+    if (arac.primTipi !== "Özel İndirim") return max
+    const oran = parseIndirimOrani(arac.indirimYuzdesi)
+    if (oran === null) return max
+    return max === null ? oran : Math.max(max, oran)
+  }, null)
+  const enYuksekIndirim =
+    formIndirimOrani !== null && araclardakiMaxIndirim !== null
+      ? Math.max(formIndirimOrani, araclardakiMaxIndirim)
+      : (formIndirimOrani ?? araclardakiMaxIndirim)
+  const formYetkiAsimi = gmMi && indirimYetkiAsimiVarMi(formIndirimOrani, gmYetkiliSeviyesi, initialKayit?.gmYetkiliOnay)
+  const genelYetkiAsimi = gmMi && indirimYetkiAsimiVarMi(enYuksekIndirim, gmYetkiliSeviyesi, initialKayit?.gmYetkiliOnay)
   const [acenteEk, setAcenteEk] = useState<AcenteSozlesmeEk>(() => ({
     ...bosAcenteSozlesmeEk,
     konu: initialKayit?.sozlesmeAdi ?? "",
@@ -4797,6 +5096,9 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
       odemeNotu,
       odemeDosyalari: yuklenenDosyalar,
       mesajlar,
+      ozelIndirim: enYuksekIndirim !== null ? String(enYuksekIndirim) : initialKayit?.ozelIndirim,
+      gmYetkiliOnay: initialKayit?.gmYetkiliOnay,
+      gmYetkiliOnayGecmisi: initialKayit?.gmYetkiliOnayGecmisi,
       kayitTuru: talepModu ? "talep" : (initialKayit?.kayitTuru ?? "yeni-teklif"),
       talepTipi: talepModu ? (acenteEk.talepTipi || "Talep") : (acenteEk.talepTipi || initialKayit?.talepTipi || "Yeni Teklif"),
       seciliSozlesmeler: seciliSozlesmeKayitlari.length > 0
@@ -4810,6 +5112,76 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
           }))
         : undefined,
     })
+  }
+
+  const handleYetkiliOnayiGonderOlustur = (veri: GmOnayFormCiktisi) => {
+    const id = initialKayit?.id ?? Date.now()
+    const [anaNumara, mevcutRevizyon = "00"] = initialKayit?.sozlesmeNo.split("/") ?? []
+    const sozlesmeNo = initialKayit
+      ? (kayitModu === "normal"
+          ? `${anaNumara}/${String(Number(mevcutRevizyon) + 1).padStart(2, "0")}`
+          : initialKayit.sozlesmeNo)
+      : `${String(id).slice(-10).padStart(10, "0")}/00`
+
+    const guncelAraclar: FiloAracDetayi[] =
+      araclar.length > 0
+        ? araclar.map((a, idx) =>
+            idx === 0 && formYetkiAsimi && formIndirimOrani !== null
+              ? { ...a, primTipi: "Özel İndirim", indirimYuzdesi: String(yetkiliOnayiOrani) }
+              : a,
+          )
+        : [{ ...aracFormu, id: Date.now(), primTipi: "Özel İndirim", indirimYuzdesi: String(yetkiliOnayiOrani) }]
+
+    const bazKayit: FiloUretimKaydi = {
+      ...(initialKayit ?? {}),
+      id,
+      sozlesmeAdi: sozlesmeAdi.trim() || initialKayit?.sozlesmeAdi || "Kurumsal Filo Sözleşme Teklifi",
+      sozlesmeNo,
+      policeNo: initialKayit?.policeNo,
+      versiyon: initialKayit && kayitModu === "normal" ? initialKayit.versiyon + 1 : initialKayit?.versiyon ?? 1,
+      yenileme: initialKayit?.yenileme ?? 0,
+      urunAdi: initialKayit?.urunAdi || "Kasko",
+      policeTipi: guncelAraclar[0]?.kullanimTipi || "Otomobil (Sürücü Dahil 9 Koltuk)",
+      baslangic: tarihFormatla(baslangic) || initialKayit?.baslangic || new Date().toLocaleDateString("tr-TR"),
+      bitis: tarihFormatla(bitis) || initialKayit?.bitis || new Date().toLocaleDateString("tr-TR"),
+      policeBitisTarihi: sozlesmeParametreleriAcik ? tarihFormatla(policeBitisTarihi) : initialKayit?.policeBitisTarihi,
+      kullanici: aktifGmBilgi.ad,
+      durum: "Yetkili Onayı Bekliyor",
+      sozlesmeDurumu: sozlesmeDurumu || "Aktif",
+      yaratan: initialKayit?.yaratan || aktifGmBilgi.ad,
+      atanan: getGmYetkiliBilgisi(veri.hedefSeviye).ad,
+      acenteAdi: acenteler[0]?.unvan ?? initialKayit?.acenteAdi ?? "",
+      kontakNo: kontaklar[0]?.no ?? initialKayit?.kontakNo ?? "",
+      kontakAdi: kontaklar[0]?.ad ?? initialKayit?.kontakAdi ?? "",
+      onayStatusu: "Onay Bekliyor",
+      onaylayan: "",
+      onayTarihi: "",
+      kontaklar,
+      acenteler,
+      araclar: guncelAraclar,
+      ozelSartlar,
+      hasarOzelNotlar,
+      asistanOzelNotlar,
+      tarihce: initialKayit?.tarihce ?? [],
+      odemeTipi,
+      odemeKosullari,
+      odemeNotu,
+      odemeDosyalari: yuklenenDosyalar,
+      mesajlar,
+      ozelIndirim: String(yetkiliOnayiOrani),
+      gmYetkiliOnay: initialKayit?.gmYetkiliOnay,
+      gmYetkiliOnayGecmisi: initialKayit?.gmYetkiliOnayGecmisi,
+    }
+
+    const onayaGonderilen = yetkiliOnayiTalebiUygula(
+      bazKayit,
+      gmYetkiliSeviyesi,
+      yetkiliOnayiOrani,
+      veri,
+      "revizyon",
+    )
+    setYetkiliOnayiModalAcik(false)
+    onSave(onayaGonderilen)
   }
 
   const secimKutulari: Array<{ alan: keyof typeof aracFormu; label: string }> = [
@@ -4861,13 +5233,28 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
             </button>
           ) : (
             <>
-              <button onClick={() => kaydet("teklif")} className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700">
-                {talepModu ? "Talep Oluştur" : "Teklif Oluştur"}
-              </button>
-              {gmMi && (
-                <button onClick={() => kaydet("police")} className="rounded-lg bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700">
-                  Poliçelendir
+              {genelYetkiAsimi && enYuksekIndirim !== null ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setYetkiliOnayiOrani(enYuksekIndirim)
+                    setYetkiliOnayiModalAcik(true)
+                  }}
+                  className="rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-5 py-2 text-sm font-semibold text-white cursor-pointer transition-colors"
+                >
+                  Teklif Revizyon Yetkili Onayı (%{enYuksekIndirim})
                 </button>
+              ) : (
+                <>
+                  <button onClick={() => kaydet("teklif")} className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                    {talepModu ? "Talep Oluştur" : "Teklif Oluştur"}
+                  </button>
+                  {gmMi && (
+                    <button onClick={() => kaydet("police")} className="rounded-lg bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700">
+                      Poliçelendir
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}
@@ -5293,6 +5680,10 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold">
                       🔒 Sadece Genel Müdürlük Yetkisindedir
                     </span>
+                  ) : gmMi ? (
+                    <span className="inline-flex items-center rounded border border-gray-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
+                      {aktifGmBilgi.ad} · Yetki: %{aktifGmBilgi.minIndirim}-%{aktifGmBilgi.maxIndirim}
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200 px-2.5 py-0.5 text-[10px] font-bold">
                       🏛️ GM Fiyatlandırma Alanı
@@ -5335,12 +5726,20 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                   <label className={labelCls}>İndirim Yüzdesi</label>
                   <input
                     type="number"
+                    min="0"
+                    max="100"
                     value={aracFormu.indirimYuzdesi}
                     readOnly={acenteMi || aracFormu.primTipi !== "Özel İndirim"}
                     disabled={acenteMi}
                     onChange={(e) => aracAlaniGuncelle("indirimYuzdesi", e.target.value)}
                     placeholder="%"
-                    className={`${inputCls} ${acenteMi || aracFormu.primTipi !== "Özel İndirim" ? "bg-gray-100 text-gray-400 cursor-not-allowed" : ""}`}
+                    className={`${inputCls} ${
+                      acenteMi || aracFormu.primTipi !== "Özel İndirim"
+                        ? "bg-gray-100 text-gray-400 cursor-not-allowed"
+                        : formYetkiAsimi
+                        ? "border-slate-500 bg-white text-gray-900 font-semibold"
+                        : ""
+                    }`}
                   />
                 </div>
                 <div>
@@ -5380,6 +5779,43 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                   />
                 </div>
               </div>
+
+              {gmMi && aracFormu.primTipi === "Özel İndirim" && formIndirimOrani !== null && formIndirimOrani > 100 && (
+                <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                  İndirim yüzdesi %100&apos;ü geçemez.
+                </div>
+              )}
+
+              {formYetkiAsimi && formIndirimOrani !== null && (
+                <div className="mt-3 rounded-lg border border-gray-300 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-gray-700">
+                    <div className="font-semibold text-gray-900">
+                      %{formIndirimOrani} özel indirim, {aktifGmBilgi.ad} yetki limitini (%{aktifGmBilgi.maxIndirim}) aşıyor.
+                    </div>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      {gmYetkiliSeviyesi === "gm_yetkili_1"
+                        ? "Üst yetkili onayı için GM Yetkili 2 veya GM Yetkili 3'e gönderebilirsiniz."
+                        : "Üst yetkili onayı için GM Yetkili 3'e gönderebilirsiniz."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYetkiliOnayiOrani(formIndirimOrani)
+                      setYetkiliOnayiModalAcik(true)
+                    }}
+                    className="rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-4 py-2 text-xs font-semibold text-white cursor-pointer transition-colors shrink-0"
+                  >
+                    Teklif Revizyon Yetkili Onayı
+                  </button>
+                </div>
+              )}
+
+              {gmMi && onayliIndirimKapsiyorMu(formIndirimOrani, gmYetkiliSeviyesi, initialKayit?.gmYetkiliOnay) && (
+                <div className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-emerald-700">
+                  {initialKayit?.gmYetkiliOnay?.onayciAd || initialKayit?.gmYetkiliOnay?.hedefAd} tarafından %{initialKayit?.gmYetkiliOnay?.talepEdilenIndirim} yetkili onayı alınmıştır.
+                </div>
+              )}
 
               <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
                 {secimKutulari.map(({ alan, label }) => (
@@ -5800,6 +6236,18 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
           )
         )}
       </div>
+
+      <YetkiliOnayiModal
+        acik={yetkiliOnayiModalAcik}
+        sozlesmeNo={initialKayit?.sozlesmeNo || "Yeni Teklif"}
+        sozlesmeAdi={sozlesmeAdi || initialKayit?.sozlesmeAdi || "Yeni Sözleşme Teklifi"}
+        musteriAdi={kontaklar[0]?.ad || initialKayit?.kontakAdi}
+        aktifGmSeviye={gmYetkiliSeviyesi}
+        talepEdilenIndirim={yetkiliOnayiOrani}
+        varsayilanKanalAdedi={String(acenteler.length || 1)}
+        onKapat={() => setYetkiliOnayiModalAcik(false)}
+        onGonder={handleYetkiliOnayiGonderOlustur}
+      />
     </main>
   )
 }
@@ -6117,6 +6565,7 @@ function FiloUretimGoruntulePage({
   acenteMi = false,
   bolgeMi = false,
   gmMi = false,
+  gmYetkiliSeviyesi = "gm_yetkili_1",
   varsayilanSekme = "sozlesme",
   akis = "teklif",
 }: {
@@ -6128,6 +6577,7 @@ function FiloUretimGoruntulePage({
   acenteMi?: boolean
   bolgeMi?: boolean
   gmMi?: boolean
+  gmYetkiliSeviyesi?: GmYetkiliSeviyesi
   varsayilanSekme?: "sozlesme" | "prim" | "arac" | "notlar" | "odeme" | "mesajlasma" | "ciktilar" | "tarihce" | "filo360"
   akis?: "teklif" | "sozlesme"
 }) {
@@ -6139,32 +6589,92 @@ function FiloUretimGoruntulePage({
   const [yeniMesajMetni, setYeniMesajMetni] = useState("")
   const [yuklenenDosyalar, setYuklenenDosyalar] = useState<string[]>([])
   const [islemBildirimi, setIslemBildirimi] = useState<string | null>(null)
+  const [yetkiliOnayiModalAcik, setYetkiliOnayiModalAcik] = useState(false)
+  const [eskalasyonModu, setEskalasyonModu] = useState(false)
+
+  const aktifGmBilgi = getGmYetkiliBilgisi(gmYetkiliSeviyesi)
+  const inputCls = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+  const labelCls = "mb-1.5 block text-xs font-semibold text-gray-600"
 
   // GM Fiyatlandırma Formu State'leri
-  const [gmPrimTipi, setGmPrimTipi] = useState(kayit.primDetaylari?.primTipi || (kayit.ozelIndirim ? "Özel İndirim" : "Özel Fiyat"))
-  const [gmFiyatTutari, setGmFiyatTutari] = useState(kayit.primDetaylari?.fiyat || kayit.ozelFiyat || (kayit.ozelIndirim ? `%${kayit.ozelIndirim}` : "₺425.000"))
+  const [gmPrimTipi, setGmPrimTipi] = useState(
+    kayit.gmYetkiliOnay ? "Özel İndirim" : (kayit.primDetaylari?.primTipi || (kayit.ozelIndirim ? "Özel İndirim" : "Özel Fiyat"))
+  )
+  const [gmFiyatTutari, setGmFiyatTutari] = useState(
+    kayit.gmYetkiliOnay
+      ? String(kayit.gmYetkiliOnay.talepEdilenIndirim)
+      : (kayit.primDetaylari?.primTipi === "Özel İndirim"
+          ? String(parseIndirimOrani(kayit.primDetaylari?.fiyat) ?? kayit.ozelIndirim ?? "")
+          : (kayit.primDetaylari?.fiyat || kayit.ozelFiyat || (kayit.ozelIndirim ? kayit.ozelIndirim : "₺425.000")))
+  )
   const [gmNetPrim, setGmNetPrim] = useState(kayit.primDetaylari?.netPrim || "₺386.363,64")
   const [gmBrutPrim, setGmBrutPrim] = useState(kayit.primDetaylari?.brutPrim || kayit.ozelFiyat || "₺425.000,00")
   const [gmKomisyon, setGmKomisyon] = useState(kayit.primDetaylari?.komisyonOrani || "%12")
   const [gmAciklama, setGmAciklama] = useState(kayit.primDetaylari?.aciklama || "")
   const [primKaydedildiMesaji, setPrimKaydedildiMesaji] = useState(false)
 
+  useEffect(() => {
+    if (kayit.gmYetkiliOnay) {
+      setGmPrimTipi("Özel İndirim")
+      setGmFiyatTutari(String(kayit.gmYetkiliOnay.talepEdilenIndirim))
+    }
+  }, [kayit.id, kayit.gmYetkiliOnay?.id, kayit.gmYetkiliOnay?.durum])
+
+  const girilenIndirimOrani = gmPrimTipi === "Özel İndirim" ? parseIndirimOrani(gmFiyatTutari) : null
+  const primGecersizIndirim =
+    gmMi && gmPrimTipi === "Özel İndirim" && girilenIndirimOrani !== null && (girilenIndirimOrani < 0 || girilenIndirimOrani > 100)
+  const primYetkiAsimi =
+    gmMi && gmPrimTipi === "Özel İndirim" && indirimYetkiAsimiVarMi(girilenIndirimOrani, gmYetkiliSeviyesi, kayit.gmYetkiliOnay)
+  const primOnayliKapsiyor =
+    gmMi && gmPrimTipi === "Özel İndirim" && onayliIndirimKapsiyorMu(girilenIndirimOrani, gmYetkiliSeviyesi, kayit.gmYetkiliOnay)
+  const gonderenSonOnayiHazir =
+    gmMi &&
+    kayit.gmYetkiliOnay?.durum === "Onaycı Onayladı" &&
+    kayit.gmYetkiliOnay.ilkGonderenSeviye === gmYetkiliSeviyesi
+
   const handleGmFiyatKaydet = () => {
-    const simdi = new Date().toLocaleString("tr-TR")
-    const guncelKayit: FiloUretimKaydi = {
-      ...kayit,
-      ozelFiyat: gmPrimTipi === "Özel Fiyat" || gmPrimTipi === "Sabit Fiyat" ? gmBrutPrim : kayit.ozelFiyat,
-      ozelIndirim: gmPrimTipi === "Özel İndirim" ? gmFiyatTutari.replace(/\D/g, "") : kayit.ozelIndirim,
-      teklifCiktisiOlusturuldu: true,
-      teklifCiktisiTarihi: simdi,
-      primDetaylari: {
-        primTipi: gmPrimTipi,
-        fiyat: gmFiyatTutari,
+    if (primGecersizIndirim) return
+    if (primYetkiAsimi && girilenIndirimOrani !== null) {
+      setEskalasyonModu(false)
+      setYetkiliOnayiModalAcik(true)
+      return
+    }
+    if (
+      gonderenSonOnayiHazir &&
+      gmPrimTipi === "Özel İndirim" &&
+      girilenIndirimOrani !== null &&
+      girilenIndirimOrani <= kayit.gmYetkiliOnay!.talepEdilenIndirim
+    ) {
+      const onaylanan = gonderenTeklifiOnaylaUygula(kayit, gmYetkiliSeviyesi, {
+        indirimOrani: girilenIndirimOrani,
         netPrim: gmNetPrim,
         brutPrim: gmBrutPrim,
         komisyonOrani: gmKomisyon,
         aciklama: gmAciklama,
-        belirleyen: "Genel Müdürlük / GM_UZMAN",
+      })
+      onUpdate(onaylanan)
+      setPrimKaydedildiMesaji(true)
+      setIslemBildirimi(`Teklif, ${aktifGmBilgi.ad} tarafından %${girilenIndirimOrani} özel indirim ile onaylandı!`)
+      setTimeout(() => { setPrimKaydedildiMesaji(false); setIslemBildirimi(null) }, 5000)
+      return
+    }
+
+    const simdi = new Date().toLocaleString("tr-TR")
+    const formatliFiyat = gmPrimTipi === "Özel İndirim" && girilenIndirimOrani !== null ? `%${girilenIndirimOrani}` : gmFiyatTutari
+    const guncelKayit: FiloUretimKaydi = {
+      ...kayit,
+      ozelFiyat: gmPrimTipi === "Özel Fiyat" || gmPrimTipi === "Sabit Fiyat" ? gmBrutPrim : kayit.ozelFiyat,
+      ozelIndirim: gmPrimTipi === "Özel İndirim" && girilenIndirimOrani !== null ? String(girilenIndirimOrani) : kayit.ozelIndirim,
+      teklifCiktisiOlusturuldu: true,
+      teklifCiktisiTarihi: simdi,
+      primDetaylari: {
+        primTipi: gmPrimTipi,
+        fiyat: formatliFiyat,
+        netPrim: gmNetPrim,
+        brutPrim: gmBrutPrim,
+        komisyonOrani: gmKomisyon,
+        aciklama: gmAciklama,
+        belirleyen: `Genel Müdürlük / ${aktifGmBilgi.ad}`,
         belirlenmeTarihi: simdi,
       },
       tarihce: [
@@ -6173,8 +6683,8 @@ function FiloUretimGoruntulePage({
           id: Date.now(),
           tarih: simdi,
           islem: "Genel Müdürlük Prim ve Fiyat Belirledi",
-          aciklama: `Teklif için ${gmPrimTipi} (${gmBrutPrim || gmFiyatTutari}) belirlendi ve resmi Teklif Çıktısı oluşturuldu.`,
-          kullanici: "Genel Müdürlük / GM_UZMAN",
+          aciklama: `${aktifGmBilgi.ad} tarafından ${gmPrimTipi} (${gmPrimTipi === "Özel İndirim" ? formatliFiyat : (gmBrutPrim || formatliFiyat)}) belirlendi ve resmi Teklif Çıktısı oluşturuldu.`,
+          kullanici: `Genel Müdürlük / ${aktifGmBilgi.ad}`,
           tur: "teklif",
           numara: kayit.sozlesmeNo,
         },
@@ -6183,6 +6693,56 @@ function FiloUretimGoruntulePage({
     onUpdate(guncelKayit)
     setPrimKaydedildiMesaji(true)
     setTimeout(() => setPrimKaydedildiMesaji(false), 5000)
+  }
+
+  const handleYetkiliOnayiGonder = (veri: GmOnayFormCiktisi) => {
+    const oran = eskalasyonModu && kayit.gmYetkiliOnay
+      ? kayit.gmYetkiliOnay.talepEdilenIndirim
+      : (girilenIndirimOrani ?? Number(kayit.ozelIndirim || 0))
+    const guncel = yetkiliOnayiTalebiUygula(
+      kayit,
+      gmYetkiliSeviyesi,
+      oran,
+      veri,
+      "prim",
+      {
+        netPrim: gmNetPrim,
+        brutPrim: gmBrutPrim,
+        komisyonOrani: gmKomisyon,
+        aciklama: gmAciklama,
+      },
+    )
+    onUpdate(guncel)
+    setYetkiliOnayiModalAcik(false)
+    setEskalasyonModu(false)
+    setIslemBildirimi(`%${oran} özel indirim talebi ${getGmYetkiliBilgisi(veri.hedefSeviye).ad} onayına gönderildi.`)
+    setTimeout(() => setIslemBildirimi(null), 5000)
+  }
+
+  const handleOnayciOnayla = (not: string) => {
+    const guncel = yetkiliOnayiOnaylaUygula(kayit, gmYetkiliSeviyesi, not)
+    onUpdate(guncel)
+    setIslemBildirimi(`Talep onaylandı! Nihai teklif onayı için gönderen (${guncel.gmYetkiliOnay?.ilkGonderenAd}) kullanıcısına iletildi.`)
+    setTimeout(() => setIslemBildirimi(null), 5500)
+  }
+
+  const handleOnayciReddet = (not: string) => {
+    const guncel = yetkiliOnayiReddetUygula(kayit, gmYetkiliSeviyesi, not)
+    onUpdate(guncel)
+    setIslemBildirimi(`Yetkili onay talebi reddedildi ve ${guncel.gmYetkiliOnay?.ilkGonderenAd} kullanıcısına bildirildi.`)
+    setTimeout(() => setIslemBildirimi(null), 5000)
+  }
+
+  const handleGonderenSonOnay = () => {
+    const guncel = gonderenTeklifiOnaylaUygula(kayit, gmYetkiliSeviyesi, {
+      netPrim: gmNetPrim,
+      brutPrim: gmBrutPrim,
+      komisyonOrani: gmKomisyon,
+      aciklama: gmAciklama,
+    })
+    onUpdate(guncel)
+    setIslemBildirimi(`Teklif, ${aktifGmBilgi.ad} tarafından %${guncel.ozelIndirim} özel indirim ile onaylandı ve Teklif Çıktısı oluşturuldu!`)
+    setTimeout(() => setIslemBildirimi(null), 5500)
   }
 
   const varsayilanRol: "bolge" | "gm" | "acente" = gmMi ? "gm" : bolgeMi ? "bolge" : acenteMi ? "acente" : "bolge"
@@ -6471,6 +7031,27 @@ function FiloUretimGoruntulePage({
       </div>
 
       <div className="mx-auto max-w-6xl space-y-5 px-6 py-6">
+        {islemBildirimi && (
+          <div className="rounded-lg border border-gray-200 border-l-4 border-l-emerald-600 bg-white px-4 py-3 text-xs font-medium text-gray-800 flex items-center justify-between gap-3 shadow-2xs">
+            <span>{islemBildirimi}</span>
+            <button type="button" onClick={() => setIslemBildirimi(null)} className="text-gray-400 hover:text-gray-700">✕</button>
+          </div>
+        )}
+
+        {gmMi && kayit.gmYetkiliOnay && (
+          <GmYetkiliOnayBanner
+            onay={kayit.gmYetkiliOnay}
+            aktifGmSeviye={gmYetkiliSeviyesi}
+            onOnayciOnayla={handleOnayciOnayla}
+            onOnayciReddet={handleOnayciReddet}
+            onUstYetkiliyeIlet={() => {
+              setEskalasyonModu(true)
+              setYetkiliOnayiModalAcik(true)
+            }}
+            onGonderenTeklifiOnayla={handleGonderenSonOnay}
+          />
+        )}
+
         <div className={`grid overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm ${
           talepKaydiMi && isTeklifAkisi
             ? (filo360Goster ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")
@@ -6695,14 +7276,14 @@ function FiloUretimGoruntulePage({
               <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
                   <div>
-                    <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                      🏛️ Genel Müdürlük Prim ve Fiyat Belirleme Alanı
-                      <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                        Yetkili Birim: GM_UZMAN
+                    <h3 className="text-sm font-bold text-gray-800 flex flex-wrap items-center gap-2">
+                      Genel Müdürlük Prim ve Fiyat Belirleme Alanı
+                      <span className="text-[11px] font-medium border border-gray-200 bg-gray-100 text-gray-700 px-2 py-0.5 rounded">
+                        {aktifGmBilgi.ad} · {aktifGmBilgi.yetkiEtiketi}
                       </span>
                     </h3>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      Buradan fiyat ve prim girdiğinizde sözleşme teklifine otomatik <strong>Teklif Çıktısı</strong> oluşturulur.
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      {aktifGmBilgi.aciklama}
                     </p>
                   </div>
                   {hasTeklifCiktisi(kayit) && (
@@ -6723,7 +7304,18 @@ function FiloUretimGoruntulePage({
                     <label className={labelCls}>Fiyatlandırma Türü</label>
                     <select
                       value={gmPrimTipi}
-                      onChange={(e) => setGmPrimTipi(e.target.value)}
+                      onChange={(e) => {
+                        const yeniTip = e.target.value
+                        setGmPrimTipi(yeniTip)
+                        if (yeniTip === "Özel İndirim") {
+                          const mevcut = parseIndirimOrani(gmFiyatTutari)
+                          if (gmFiyatTutari.includes("₺") || mevcut === null || mevcut > 100) {
+                            setGmFiyatTutari(kayit.ozelIndirim || "")
+                          }
+                        } else if (!gmFiyatTutari.includes("₺")) {
+                          setGmFiyatTutari(kayit.ozelFiyat || "₺425.000")
+                        }
+                      }}
                       className={inputCls}
                     >
                       <option>Özel Fiyat</option>
@@ -6733,25 +7325,65 @@ function FiloUretimGoruntulePage({
                   </div>
                   <div>
                     <label className={labelCls}>
-                      {gmPrimTipi === "Özel İndirim" ? "İndirim Oranı (%)" : "Toplam Teklif Tutarı (₺)"}
+                      {gmPrimTipi === "Özel İndirim"
+                        ? `İndirim Oranı (%) — Yetki: %0 - %${aktifGmBilgi.maxIndirim}`
+                        : "Toplam Teklif Tutarı (₺)"}
                     </label>
-                    <input
-                      value={gmFiyatTutari}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setGmFiyatTutari(val)
-                        if (gmPrimTipi !== "Özel İndirim") {
+                    {gmPrimTipi === "Özel İndirim" ? (
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={gmFiyatTutari.replace(/%/g, "")}
+                          onChange={(e) => setGmFiyatTutari(e.target.value)}
+                          placeholder={`0 - ${aktifGmBilgi.maxIndirim} (veya üstü için onay)`}
+                          className={`${inputCls} pr-8 font-semibold ${
+                            primGecersizIndirim
+                              ? "border-red-400 text-red-700"
+                              : primYetkiAsimi
+                              ? "border-slate-500 text-gray-900"
+                              : ""
+                          }`}
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400">%</span>
+                      </div>
+                    ) : (
+                      <input
+                        value={gmFiyatTutari}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setGmFiyatTutari(val)
                           setGmBrutPrim(val)
                           const num = Number(val.replace(/\D/g, ""))
                           if (num > 0) {
                             const net = Math.round(num / 1.10)
                             setGmNetPrim(`₺${net.toLocaleString("tr-TR")}`)
                           }
-                        }
-                      }}
-                      placeholder={gmPrimTipi === "Özel İndirim" ? "%15" : "₺425.000"}
-                      className={inputCls}
-                    />
+                        }}
+                        placeholder="₺425.000"
+                        className={inputCls}
+                      />
+                    )}
+                    {gmPrimTipi === "Özel İndirim" && girilenIndirimOrani !== null && (
+                      <div className="mt-1.5 text-[11px]">
+                        {primGecersizIndirim ? (
+                          <span className="font-medium text-red-600">İndirim oranı %0 ile %100 arasında olmalıdır.</span>
+                        ) : primYetkiAsimi ? (
+                          <span className="font-medium text-gray-700">
+                            %{girilenIndirimOrani} oranı {aktifGmBilgi.ad} limitini (%{aktifGmBilgi.maxIndirim}) aşıyor.
+                          </span>
+                        ) : primOnayliKapsiyor ? (
+                          <span className="font-medium text-emerald-700">
+                            {kayit.gmYetkiliOnay?.onayciAd || kayit.gmYetkiliOnay?.hedefAd} yetkili onayı ile izinli (%{kayit.gmYetkiliOnay?.talepEdilenIndirim}&apos;e kadar).
+                          </span>
+                        ) : (
+                          <span className="text-gray-500">
+                            {aktifGmBilgi.ad} yetki aralığında (%0 - %{aktifGmBilgi.maxIndirim}).
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className={labelCls}>Net Prim (₺)</label>
@@ -6783,7 +7415,7 @@ function FiloUretimGoruntulePage({
                   <div>
                     <label className={labelCls}>Fiyat Belirleyen</label>
                     <input
-                      value="Genel Müdürlük / GM_UZMAN"
+                      value={`Genel Müdürlük / ${aktifGmBilgi.ad}`}
                       readOnly
                       className={`${inputCls} bg-gray-50 text-gray-500 cursor-not-allowed`}
                     />
@@ -6800,19 +7432,60 @@ function FiloUretimGoruntulePage({
                   </div>
                 </div>
 
-                <div className="flex justify-end pt-2 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={handleGmFiyatKaydet}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white px-5 py-2 text-xs font-bold shadow-xs hover:shadow transition-all cursor-pointer"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
-                      <polyline points="17 21 17 13 7 13 7 21" />
-                      <polyline points="7 3 7 8 15 8" />
-                    </svg>
-                    Fiyatı Kaydet &amp; Teklif Çıktısını Oluştur
-                  </button>
+                {primYetkiAsimi && girilenIndirimOrani !== null && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-gray-700">
+                      <p className="font-semibold text-gray-900">
+                        Üst yetkili onayı gerekiyor (%{girilenIndirimOrani} Özel İndirim)
+                      </p>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {gmYetkiliSeviyesi === "gm_yetkili_1"
+                          ? "GM Yetkili 1 en fazla %30 özel indirim girebilir. GM Yetkili 2 veya GM Yetkili 3 onayına gönderebilirsiniz."
+                          : "GM Yetkili 2 en fazla %60 özel indirim girebilir. GM Yetkili 3 onayına gönderebilirsiniz."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEskalasyonModu(false)
+                        setYetkiliOnayiModalAcik(true)
+                      }}
+                      className="rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] text-white px-4 py-2 text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      Teklif Revizyon Yetkili Onayı
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-gray-100">
+                  {primYetkiAsimi && girilenIndirimOrani !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEskalasyonModu(false)
+                        setYetkiliOnayiModalAcik(true)
+                      }}
+                      className="rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] text-white px-5 py-2 text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      Teklif Revizyon Yetkili Onayı
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={primGecersizIndirim}
+                      onClick={handleGmFiyatKaydet}
+                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed text-white px-5 py-2 text-xs font-bold shadow-xs hover:shadow transition-all cursor-pointer"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
+                        <polyline points="17 21 17 13 7 13 7 21" />
+                        <polyline points="7 3 7 8 15 8" />
+                      </svg>
+                      {gonderenSonOnayiHazir && primOnayliKapsiyor
+                        ? `Teklifi Onayla & Teklif Çıktısını Oluştur (%${girilenIndirimOrani})`
+                        : "Fiyatı Kaydet & Teklif Çıktısını Oluştur"}
+                    </button>
+                  )}
                 </div>
               </section>
             ) : (
@@ -7888,6 +8561,26 @@ function FiloUretimGoruntulePage({
           onClose={() => setTeklifCiktisiModalAcik(false)}
         />
       )}
+
+      <YetkiliOnayiModal
+        acik={yetkiliOnayiModalAcik}
+        sozlesmeNo={kayit.sozlesmeNo}
+        sozlesmeAdi={kayit.sozlesmeAdi}
+        musteriAdi={kayit.kontakAdi}
+        aktifGmSeviye={gmYetkiliSeviyesi}
+        talepEdilenIndirim={
+          eskalasyonModu && kayit.gmYetkiliOnay
+            ? kayit.gmYetkiliOnay.talepEdilenIndirim
+            : (girilenIndirimOrani ?? Number(kayit.ozelIndirim || 0))
+        }
+        varsayilanMevcutSartlar={eskalasyonModu ? (kayit.gmYetkiliOnay?.sozlesmeMevcutSartlari ?? "") : ""}
+        varsayilanKanalAdedi={eskalasyonModu ? (kayit.gmYetkiliOnay?.kanalAdedi ?? String(kayit.acenteler?.length || 1)) : String(kayit.acenteler?.length || 1)}
+        varsayilanKanalinTalebi={eskalasyonModu ? (kayit.gmYetkiliOnay?.kanalinTalebi ?? "") : ""}
+        varsayilanYorum={eskalasyonModu ? (kayit.gmYetkiliOnay?.yorum ?? "") : ""}
+        baslik={eskalasyonModu ? "Teklif Revizyon Yetkili Onayı (Üst Yetkiliye İlet)" : "Teklif Revizyon Yetkili Onayı"}
+        onKapat={() => { setYetkiliOnayiModalAcik(false); setEskalasyonModu(false) }}
+        onGonder={handleYetkiliOnayiGonder}
+      />
     </main>
   )
 }
@@ -8005,13 +8698,19 @@ function sozlesmeyiFiloKaydinaDonustur(s: SozlesmeKaydi): FiloUretimKaydi {
 
 function GmSozlesmeOlusturModal({
   kayit,
+  gmYetkiliSeviyesi = "gm_yetkili_1",
   onClose,
   onSuccess,
+  onYetkiliOnayinaGonder,
 }: {
   kayit: FiloUretimKaydi
+  gmYetkiliSeviyesi?: GmYetkiliSeviyesi
   onClose: () => void
   onSuccess: (yeniSozlesme: SozlesmeKaydi, guncelTeklif: FiloUretimKaydi) => void
+  onYetkiliOnayinaGonder?: (guncelTeklif: FiloUretimKaydi) => void
 }) {
+  const aktifGmBilgi = getGmYetkiliBilgisi(gmYetkiliSeviyesi)
+  const [yetkiliOnayiModalAcik, setYetkiliOnayiModalAcik] = useState(false)
   const varsayilanNo = `SZL-2026-${kayit.sozlesmeNo ? kayit.sozlesmeNo.replace(/\D/g, "").slice(-5) : Math.floor(10000 + Math.random() * 90000)}`
 
   const isoTarih = (t: Date) =>
@@ -8049,6 +8748,30 @@ function GmSozlesmeOlusturModal({
   const [ozelIndirim, setOzelIndirim] = useState(kayit.ozelIndirim || "15")
   // 6. Sabit Fiyat
   const [sabitFiyat, setSabitFiyat] = useState(kayit.sabitFiyat || "")
+
+  const modalIndirimOrani = parseIndirimOrani(ozelIndirim)
+  const modalGecersizIndirim = modalIndirimOrani !== null && (modalIndirimOrani < 0 || modalIndirimOrani > 100)
+  const modalYetkiAsimi = indirimYetkiAsimiVarMi(modalIndirimOrani, gmYetkiliSeviyesi, kayit.gmYetkiliOnay)
+  const modalOnayliKapsiyor = onayliIndirimKapsiyorMu(modalIndirimOrani, gmYetkiliSeviyesi, kayit.gmYetkiliOnay)
+
+  const handleModalYetkiliOnayiGonder = (veri: GmOnayFormCiktisi) => {
+    if (modalIndirimOrani === null) return
+    const guncelTeklif = yetkiliOnayiTalebiUygula(
+      {
+        ...kayit,
+        sozlesmeAdi: sozlesmeAdi.trim() || kayit.sozlesmeAdi,
+        ozelFiyat: ozelFiyat.trim(),
+        ozelIndirim: String(modalIndirimOrani),
+        sabitFiyat: sabitFiyat.trim(),
+      },
+      gmYetkiliSeviyesi,
+      modalIndirimOrani,
+      veri,
+      "sozlesme",
+    )
+    setYetkiliOnayiModalAcik(false)
+    onYetkiliOnayinaGonder?.(guncelTeklif)
+  }
 
   const handleOlustur = () => {
     const simdiSaat = new Date().toLocaleString("tr-TR")
@@ -8218,10 +8941,12 @@ function GmSozlesmeOlusturModal({
           </div>
 
           {/* 4, 5, 6. Özel Fiyat, Özel İndirim, Sabit Fiyat Alanı */}
-          <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3.5">
-            <div className="flex items-center gap-2 border-b border-amber-200/70 pb-2">
-              <span className="text-amber-600 text-sm font-bold">⚡</span>
-              <span className="text-xs font-bold text-amber-950 uppercase tracking-wide">Fiyatlandırma & İndirim Koşulları</span>
+          <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2">
+              <span className="text-xs font-semibold text-gray-800 uppercase tracking-wide">Fiyatlandırma & İndirim Koşulları</span>
+              <span className="rounded border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-medium text-gray-600">
+                {aktifGmBilgi.ad}: {aktifGmBilgi.yetkiEtiketi}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -8254,7 +8979,13 @@ function GmSozlesmeOlusturModal({
                     value={ozelIndirim}
                     onChange={(e) => setOzelIndirim(e.target.value)}
                     placeholder="15"
-                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold font-mono text-amber-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none pr-7 shadow-2xs"
+                    className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold font-mono outline-none pr-7 shadow-2xs ${
+                      modalGecersizIndirim
+                        ? "border-red-400 bg-white text-red-700"
+                        : modalYetkiAsimi
+                        ? "border-slate-500 bg-white text-gray-900"
+                        : "border-gray-300 bg-white text-gray-900 focus:border-slate-500"
+                    }`}
                   />
                   <span className="absolute right-2.5 top-2 font-bold text-gray-400 text-xs">%</span>
                 </div>
@@ -8276,6 +9007,25 @@ function GmSozlesmeOlusturModal({
                 </div>
               </div>
             </div>
+
+            {modalGecersizIndirim && (
+              <p className="text-xs font-medium text-red-600">Özel indirim oranı %0 ile %100 arasında olmalıdır.</p>
+            )}
+
+            {modalYetkiAsimi && modalIndirimOrani !== null && (
+              <div className="rounded-lg border border-gray-300 bg-white p-3 text-xs text-gray-700">
+                <strong className="text-gray-900">%{modalIndirimOrani} özel indirim, {aktifGmBilgi.ad} yetki limitini (%{aktifGmBilgi.maxIndirim}) aşıyor.</strong>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Devam etmek için &ldquo;Teklif Revizyon Yetkili Onayı&rdquo; ile üst yetkili onayı talep ediniz.
+                </p>
+              </div>
+            )}
+
+            {modalOnayliKapsiyor && (
+              <div className="rounded-lg border border-gray-200 bg-white p-2.5 text-xs font-medium text-emerald-700">
+                {kayit.gmYetkiliOnay?.onayciAd || kayit.gmYetkiliOnay?.hedefAd} tarafından %{kayit.gmYetkiliOnay?.talepEdilenIndirim} yetkili onayı alınmıştır.
+              </div>
+            )}
           </div>
         </div>
 
@@ -8288,18 +9038,41 @@ function GmSozlesmeOlusturModal({
           >
             Vazgeç
           </button>
-          <button
-            type="button"
-            onClick={handleOlustur}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 px-5 py-2 text-xs font-bold text-white shadow-md hover:shadow-lg transition-all cursor-pointer"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            Sözleşmeyi Oluştur
-          </button>
+          {modalYetkiAsimi && modalIndirimOrani !== null ? (
+            <button
+              type="button"
+              onClick={() => setYetkiliOnayiModalAcik(true)}
+              className="rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+            >
+              Teklif Revizyon Yetkili Onayı
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={modalGecersizIndirim}
+              onClick={handleOlustur}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2 text-xs font-bold text-white shadow-md hover:shadow-lg transition-all cursor-pointer"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              Sözleşmeyi Oluştur
+            </button>
+          )}
         </div>
       </div>
+
+      <YetkiliOnayiModal
+        acik={yetkiliOnayiModalAcik}
+        sozlesmeNo={kayit.sozlesmeNo}
+        sozlesmeAdi={sozlesmeAdi || kayit.sozlesmeAdi}
+        musteriAdi={kayit.kontakAdi}
+        aktifGmSeviye={gmYetkiliSeviyesi}
+        talepEdilenIndirim={modalIndirimOrani ?? 0}
+        varsayilanKanalAdedi={String(kayit.acenteler?.length || 1)}
+        onKapat={() => setYetkiliOnayiModalAcik(false)}
+        onGonder={handleModalYetkiliOnayiGonder}
+      />
     </div>
   )
 }
@@ -8308,6 +9081,7 @@ function FiloUretimPage({
   acenteMi = false,
   bolgeMi = false,
   gmMi = false,
+  gmYetkiliSeviyesi = "gm_yetkili_1",
   kayitlar,
   setKayitlar,
   sozlesmeler,
@@ -8317,6 +9091,7 @@ function FiloUretimPage({
   acenteMi?: boolean
   bolgeMi?: boolean
   gmMi?: boolean
+  gmYetkiliSeviyesi?: GmYetkiliSeviyesi
   kayitlar: FiloUretimKaydi[]
   setKayitlar: React.Dispatch<React.SetStateAction<FiloUretimKaydi[]>>
   sozlesmeler?: SozlesmeKaydi[]
@@ -8339,11 +9114,17 @@ function FiloUretimPage({
   const [excelViewerKayit, setExcelViewerKayit] = useState<FiloUretimKaydi | null>(null)
   const [sozlesmeModalKayit, setSozlesmeModalKayit] = useState<FiloUretimKaydi | null>(null)
   const [basariBildirimi, setBasariBildirimi] = useState<{ sozlesmeNo: string; musteriUnvani: string } | null>(null)
+  const [onayBildirimi, setOnayBildirimi] = useState<string | null>(null)
+  const [yetkiliOnayiModalKayit, setYetkiliOnayiModalKayit] = useState<{ kayit: FiloUretimKaydi; oran: number; eskalasyon?: boolean } | null>(null)
   const [kayitModu, setKayitModu] = useState<"normal" | "ek">("normal")
   const [filtreler, setFiltreler] = useState(bosFiloFiltreleri)
   const [uygulananFiltreler, setUygulananFiltreler] = useState(bosFiloFiltreleri)
   const [secilenler, setSecilenler] = useState<Set<number>>(new Set())
-  const [aktifHavuz, setAktifHavuz] = useState<"yeni" | "teklifler" | "hepsi">("yeni")
+  const [aktifHavuz, setAktifHavuz] = useState<"yeni" | "teklifler" | "yetkili-onaylari" | "hepsi">("yeni")
+
+  const aktifGmBilgi = getGmYetkiliBilgisi(gmYetkiliSeviyesi)
+  const onaySayaclari = gmBekleyenIslemSayisi(kayitlar, gmYetkiliSeviyesi)
+  const yetkiliOnayliToplam = kayitlar.filter((k) => Boolean(k.gmYetkiliOnay)).length
 
   useEffect(() => {
     if (!yeniMenuAcik) return
@@ -8368,7 +9149,28 @@ function FiloUretimPage({
   const islemGorenTeklifler = kayitlar.filter((k) => !isTeklifYeniHavuzda(k))
 
   const secili = kayitlar.find((k) => secilenler.has(k.id))
+  const bildir = (mesaj: string) => {
+    setOnayBildirimi(mesaj)
+    setTimeout(() => setOnayBildirimi(null), 5500)
+  }
+  const kayitGuncelle = (guncel: FiloUretimKaydi) => {
+    setKayitlar((prev) => prev.map((k) => k.id === guncel.id ? guncel : k))
+  }
   const statuDegistir = (durum: string) => {
+    if (gmMi && durum === "Onaylandı" && secili) {
+      const mevcutOran = parseIndirimOrani(secili.ozelIndirim)
+      if (indirimYetkiAsimiVarMi(mevcutOran, gmYetkiliSeviyesi, secili.gmYetkiliOnay) && mevcutOran !== null) {
+        setYetkiliOnayiModalKayit({ kayit: secili, oran: mevcutOran })
+        return
+      }
+      if (secili.gmYetkiliOnay?.durum === "Onaycı Onayladı" && secili.gmYetkiliOnay.ilkGonderenSeviye === gmYetkiliSeviyesi) {
+        const onaylanan = gonderenTeklifiOnaylaUygula(secili, gmYetkiliSeviyesi)
+        kayitGuncelle(onaylanan)
+        setSecilenler(new Set())
+        bildir(`Teklif, ${aktifGmBilgi.ad} tarafından %${onaylanan.ozelIndirim} özel indirim ile onaylandı!`)
+        return
+      }
+    }
     setKayitlar((prev) => prev.map((k) => {
       if (!secilenler.has(k.id)) return k
       const atanan =
@@ -8531,6 +9333,7 @@ function FiloUretimPage({
         acenteMi={acenteMi}
         bolgeMi={bolgeMi}
         gmMi={gmMi}
+        gmYetkiliSeviyesi={gmYetkiliSeviyesi}
         varsayilanSekme={varsayilanGoruntulemeSekmesi}
         akis="teklif"
       />
@@ -8549,6 +9352,7 @@ function FiloUretimPage({
         acenteMi={acenteMi}
         bolgeMi={bolgeMi}
         gmMi={gmMi}
+        gmYetkiliSeviyesi={gmYetkiliSeviyesi}
         onBack={() => {
           setYeniKayitAcik(false)
           setYeniTeklifModu(false)
@@ -8566,13 +9370,16 @@ function FiloUretimPage({
             ...kayit,
             teklifGecerlilikTarihi: kayit.teklifGecerlilikTarihi ?? gecerlilik,
             durum: kayit.durum || (kayitModu === "ek" ? "Sözleşme Poliçe" : baslangicDurumu),
-            atanan: kayit.atanan || (acenteMi ? "Bölge Uzmanı" : bolgeMi ? "Genel Müdürlük / GM_UZMAN" : ""),
+            atanan: kayit.atanan || (acenteMi ? "Bölge Uzmanı" : bolgeMi ? "Genel Müdürlük / GM_UZMAN" : aktifGmBilgi.ad),
           }
           setKayitlar((prev) =>
             duzenlenenKayit
               ? prev.map((item) => item.id === yeni.id ? yeni : item)
               : [yeni, ...prev]
           )
+          if (yeni.gmYetkiliOnay?.durum === "Onay Bekliyor") {
+            bildir(`%${yeni.gmYetkiliOnay.talepEdilenIndirim} özel indirim talebi ${yeni.gmYetkiliOnay.hedefAd} onayına gönderildi.`)
+          }
           setYeniKayitAcik(false)
           setYeniTeklifModu(false)
           setTalepModu(false)
@@ -8587,9 +9394,9 @@ function FiloUretimPage({
   return (
     <main className="flex-1 overflow-y-auto bg-gray-50 px-6 py-5">
       <div className="space-y-4">
-        {/* SADECE GENEL MÜDÜRLÜK KULLANICILARI İÇİN 2 AYRI TEKLİF HAVUZU */}
+        {/* SADECE GENEL MÜDÜRLÜK KULLANICILARI İÇİN TEKLİF & YETKİLİ ONAY HAVUZLARI */}
         {gmMi && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
             {/* 1. Havuz: Yeni Teklifler Havuzu */}
             <button
               type="button"
@@ -8600,9 +9407,9 @@ function FiloUretimPage({
                   : "border-gray-200 bg-white hover:border-blue-300 hover:bg-blue-50/20"
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-xs shadow-xs">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-xs shadow-xs shrink-0">
                     ✨
                   </span>
                   <div>
@@ -8610,12 +9417,12 @@ function FiloUretimPage({
                     <p className="text-[10px] text-gray-500">İlk kez gelen, henüz işlem görmemiş kayıtlar</p>
                   </div>
                 </div>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-full shrink-0 ${
                   aktifHavuz === "yeni"
                     ? "bg-blue-600 text-white"
                     : "bg-blue-100 text-blue-800"
                 }`}>
-                  {yeniTeklifler.length} Teklif
+                  {yeniTeklifler.length}
                 </span>
               </div>
             </button>
@@ -8630,9 +9437,9 @@ function FiloUretimPage({
                   : "border-gray-200 bg-white hover:border-amber-300 hover:bg-amber-50/20"
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500 text-white font-bold text-xs shadow-xs">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500 text-white font-bold text-xs shadow-xs shrink-0">
                     🔄
                   </span>
                   <div>
@@ -8640,17 +9447,55 @@ function FiloUretimPage({
                     <p className="text-[10px] text-gray-500">Revizyon gören &amp; mesajlaşılan kayıtlar</p>
                   </div>
                 </div>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-full shrink-0 ${
                   aktifHavuz === "teklifler"
                     ? "bg-amber-500 text-white"
                     : "bg-amber-100 text-amber-900"
                 }`}>
-                  {islemGorenTeklifler.length} Teklif
+                  {islemGorenTeklifler.length}
                 </span>
               </div>
             </button>
 
-            {/* 3. Tümü (Hızlı Filtre) */}
+            {/* 3. Havuz: GM Yetkili Onayları */}
+            <button
+              type="button"
+              onClick={() => setAktifHavuz("yetkili-onaylari")}
+              className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer relative ${
+                aktifHavuz === "yetkili-onaylari"
+                  ? "border-slate-800 bg-slate-50 shadow-2xs"
+                  : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/50"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800 text-white text-xs font-semibold shrink-0">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                  <div>
+                    <h3 className="text-xs font-bold text-gray-900">Yetkili Onayları</h3>
+                    <p className="text-[10px] text-gray-500">
+                      {onaySayaclari.onayimBekleyen > 0
+                        ? `${onaySayaclari.onayimBekleyen} onayınızı bekliyor`
+                        : onaySayaclari.sonOnayimBekleyen > 0
+                        ? `${onaySayaclari.sonOnayimBekleyen} son onayınız hazır`
+                        : `${aktifGmBilgi.ad} (Limit: %${aktifGmBilgi.maxIndirim})`}
+                    </p>
+                  </div>
+                </div>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                  onaySayaclari.toplam > 0
+                    ? "bg-slate-900 text-white"
+                    : "bg-gray-100 text-gray-700"
+                }`}>
+                  {onaySayaclari.toplam > 0 ? onaySayaclari.toplam : yetkiliOnayliToplam}
+                </span>
+              </div>
+            </button>
+
+            {/* 4. Tümü (Hızlı Filtre) */}
             <button
               type="button"
               onClick={() => setAktifHavuz("hepsi")}
@@ -8660,9 +9505,9 @@ function FiloUretimPage({
                   : "border-gray-200 bg-white hover:border-purple-300 hover:bg-purple-50/20"
               }`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-600 text-white font-bold text-xs shadow-xs">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-600 text-white font-bold text-xs shadow-xs shrink-0">
                     📋
                   </span>
                   <div>
@@ -8670,17 +9515,55 @@ function FiloUretimPage({
                     <p className="text-[10px] text-gray-500">Tüm havuz kayıtlarını bir arada görün</p>
                   </div>
                 </div>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-full shrink-0 ${
                   aktifHavuz === "hepsi"
                     ? "bg-purple-600 text-white"
                     : "bg-purple-100 text-purple-900"
                 }`}>
-                  {kayitlar.length} Toplam
+                  {kayitlar.length}
                 </span>
               </div>
             </button>
           </div>
         )}
+
+        {onayBildirimi && (
+          <div className="rounded-lg border border-gray-200 border-l-4 border-l-emerald-600 bg-white px-4 py-3 text-xs font-medium text-gray-800 flex items-center justify-between gap-3 shadow-2xs">
+            <span>{onayBildirimi}</span>
+            <button type="button" onClick={() => setOnayBildirimi(null)} className="text-gray-400 hover:text-gray-700">✕</button>
+          </div>
+        )}
+
+        {gmMi && aktifHavuz === "yetkili-onaylari" ? (
+          <GmYetkiliOnayKuyrugu
+            kayitlar={kayitlar}
+            aktifGmSeviye={gmYetkiliSeviyesi}
+            onTeklifiAc={(kayit) => {
+              setVarsayilanGoruntulemeSekmesi("prim")
+              setGoruntulenenKayit(kayit)
+            }}
+            onOnayciOnayla={(kayit, not) => {
+              const guncel = yetkiliOnayiOnaylaUygula(kayit, gmYetkiliSeviyesi, not)
+              kayitGuncelle(guncel)
+              bildir(`Talep onaylandı! Teklif, son onayı vermesi için gönderen (${guncel.gmYetkiliOnay?.ilkGonderenAd}) kullanıcısına iletildi.`)
+            }}
+            onOnayciReddet={(kayit, not) => {
+              const guncel = yetkiliOnayiReddetUygula(kayit, gmYetkiliSeviyesi, not)
+              kayitGuncelle(guncel)
+              bildir(`Yetkili onay talebi reddedildi ve ${guncel.gmYetkiliOnay?.ilkGonderenAd} kullanıcısına bildirildi.`)
+            }}
+            onUstYetkiliyeIlet={(kayit) => {
+              if (!kayit.gmYetkiliOnay) return
+              setYetkiliOnayiModalKayit({ kayit, oran: kayit.gmYetkiliOnay.talepEdilenIndirim, eskalasyon: true })
+            }}
+            onGonderenTeklifiOnayla={(kayit) => {
+              const guncel = gonderenTeklifiOnaylaUygula(kayit, gmYetkiliSeviyesi)
+              kayitGuncelle(guncel)
+              bildir(`Teklif, ${aktifGmBilgi.ad} tarafından %${guncel.ozelIndirim} özel indirim ile onaylandı ve Teklif Çıktısı oluşturuldu!`)
+            }}
+          />
+        ) : (
+        <>
 
         <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
           <button
@@ -8893,6 +9776,27 @@ function FiloUretimPage({
                   )}
                 </>
               )}
+              {gmMi && secili?.gmYetkiliOnay?.durum === "Onaycı Onayladı" && secili.gmYetkiliOnay.ilkGonderenSeviye === gmYetkiliSeviyesi && (
+                <button
+                  onClick={() => {
+                    const guncel = gonderenTeklifiOnaylaUygula(secili, gmYetkiliSeviyesi)
+                    kayitGuncelle(guncel)
+                    setSecilenler(new Set())
+                    bildir(`Teklif, ${aktifGmBilgi.ad} tarafından %${guncel.ozelIndirim} özel indirim ile onaylandı!`)
+                  }}
+                  className="rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-3 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                >
+                  Teklifi Onayla (%{secili.gmYetkiliOnay.talepEdilenIndirim})
+                </button>
+              )}
+              {gmMi && secili?.gmYetkiliOnay?.durum === "Onay Bekliyor" && secili.gmYetkiliOnay.hedefSeviye === gmYetkiliSeviyesi && (
+                <button
+                  onClick={() => goruntulemeyiAc("prim")}
+                  className="rounded-lg border border-slate-300 bg-white hover:bg-gray-50 px-3 py-2 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
+                >
+                  Yetkili Onayını İncele (%{secili.gmYetkiliOnay.talepEdilenIndirim})
+                </button>
+              )}
               {gmMi && (
                 <button
                   onClick={() => secili && setSozlesmeModalKayit(secili)}
@@ -9028,6 +9932,12 @@ function FiloUretimPage({
                         <span className={`inline-flex rounded-full border px-2 py-0.5 font-medium whitespace-nowrap ${
                           kayit.durum === "Sözleşme Oluşturuldu"
                             ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-bold"
+                            : kayit.durum === "Onaycı Onayladı (Gönderen Onayı Bekliyor)"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700 font-medium"
+                            : kayit.durum === "Yetkili Onayı Bekliyor"
+                              ? "border-gray-300 bg-gray-100 text-gray-700 font-medium"
+                            : kayit.durum === "Yetkili Onayı Reddedildi"
+                              ? "border-red-200 bg-red-50 text-red-700 font-medium"
                             : kayit.durum === "Sözleşme Poliçe" || kayit.durum === "Onaylandı"
                               ? "border-green-200 bg-green-50 text-green-700"
                               : kayit.durum === BOLGE
@@ -9067,12 +9977,21 @@ function FiloUretimPage({
             <span>{secilenler.size} kayıt seçildi</span>
           </div>
         </section>
+        </>
+        )}
       </div>
 
       {sozlesmeModalKayit && (
         <GmSozlesmeOlusturModal
           kayit={sozlesmeModalKayit}
+          gmYetkiliSeviyesi={gmYetkiliSeviyesi}
           onClose={() => setSozlesmeModalKayit(null)}
+          onYetkiliOnayinaGonder={(guncelTeklif) => {
+            kayitGuncelle(guncelTeklif)
+            setSozlesmeModalKayit(null)
+            setSecilenler(new Set())
+            bildir(`%${guncelTeklif.gmYetkiliOnay?.talepEdilenIndirim} özel indirim talebi ${guncelTeklif.gmYetkiliOnay?.hedefAd} onayına gönderildi.`)
+          }}
           onSuccess={(yeniSozlesme, guncelTeklif) => {
             setSozlesmeler?.((prev) => [yeniSozlesme, ...prev])
             setKayitlar((prev) => prev.map((k) => k.id === guncelTeklif.id ? guncelTeklif : k))
@@ -9082,6 +10001,36 @@ function FiloUretimPage({
               sozlesmeNo: yeniSozlesme.sozlesmeNo,
               musteriUnvani: yeniSozlesme.musteriUnvani,
             })
+          }}
+        />
+      )}
+
+      {yetkiliOnayiModalKayit && (
+        <YetkiliOnayiModal
+          acik={true}
+          sozlesmeNo={yetkiliOnayiModalKayit.kayit.sozlesmeNo}
+          sozlesmeAdi={yetkiliOnayiModalKayit.kayit.sozlesmeAdi}
+          musteriAdi={yetkiliOnayiModalKayit.kayit.kontakAdi}
+          aktifGmSeviye={gmYetkiliSeviyesi}
+          talepEdilenIndirim={yetkiliOnayiModalKayit.oran}
+          varsayilanMevcutSartlar={yetkiliOnayiModalKayit.eskalasyon ? (yetkiliOnayiModalKayit.kayit.gmYetkiliOnay?.sozlesmeMevcutSartlari ?? "") : ""}
+          varsayilanKanalAdedi={yetkiliOnayiModalKayit.eskalasyon ? (yetkiliOnayiModalKayit.kayit.gmYetkiliOnay?.kanalAdedi ?? String(yetkiliOnayiModalKayit.kayit.acenteler?.length || 1)) : String(yetkiliOnayiModalKayit.kayit.acenteler?.length || 1)}
+          varsayilanKanalinTalebi={yetkiliOnayiModalKayit.eskalasyon ? (yetkiliOnayiModalKayit.kayit.gmYetkiliOnay?.kanalinTalebi ?? "") : ""}
+          varsayilanYorum={yetkiliOnayiModalKayit.eskalasyon ? (yetkiliOnayiModalKayit.kayit.gmYetkiliOnay?.yorum ?? "") : ""}
+          baslik={yetkiliOnayiModalKayit.eskalasyon ? "Teklif Revizyon Yetkili Onayı (Üst Yetkiliye İlet)" : "Teklif Revizyon Yetkili Onayı"}
+          onKapat={() => setYetkiliOnayiModalKayit(null)}
+          onGonder={(veri) => {
+            const guncel = yetkiliOnayiTalebiUygula(
+              yetkiliOnayiModalKayit.kayit,
+              gmYetkiliSeviyesi,
+              yetkiliOnayiModalKayit.oran,
+              veri,
+              "revizyon",
+            )
+            kayitGuncelle(guncel)
+            setYetkiliOnayiModalKayit(null)
+            setSecilenler(new Set())
+            bildir(`%${yetkiliOnayiModalKayit.oran} özel indirim talebi ${getGmYetkiliBilgisi(veri.hedefSeviye).ad} onayına gönderildi.`)
           }}
         />
       )}
@@ -9399,10 +10348,12 @@ const bosSozlesmeFiltreleri = {
 
 function SozlesmelerimPage({
   kullaniciTuru,
+  gmYetkiliSeviyesi = "gm_yetkili_1",
   sozlesmeler,
   setSozlesmeler,
 }: {
   kullaniciTuru: KullaniciTuru
+  gmYetkiliSeviyesi?: GmYetkiliSeviyesi
   sozlesmeler: SozlesmeKaydi[]
   setSozlesmeler: React.Dispatch<React.SetStateAction<SozlesmeKaydi[]>>
 }) {
@@ -9473,6 +10424,7 @@ function SozlesmelerimPage({
         acenteMi={kullaniciTuru === "acente"}
         bolgeMi={kullaniciTuru === "bolge"}
         gmMi={kullaniciTuru === "gm"}
+        gmYetkiliSeviyesi={gmYetkiliSeviyesi}
         akis="sozlesme"
       />
     )
@@ -9485,6 +10437,7 @@ function SozlesmelerimPage({
         kayitModu={kayitModu}
         sozlesmeModu={true}
         gmMi={true}
+        gmYetkiliSeviyesi={gmYetkiliSeviyesi}
         onBack={() => {
           setYeniAcik(false)
           setDuzenlenenKayit(null)
@@ -9857,6 +10810,7 @@ export default function App() {
   const [girisYapildi, setGirisYapildi] = useState(false)
   const [kullaniciTuru, setKullaniciTuru] = useState<KullaniciTuru>(null)
   const [kullaniciAdi, setKullaniciAdiState] = useState("")
+  const [gmYetkiliSeviyesi, setGmYetkiliSeviyesi] = useState<GmYetkiliSeviyesi>("gm_yetkili_1")
   const [activeNav, setActiveNav] = useState<NavItem>("filo-yonetim")
   const [activeTab, setActiveTab] = useState<Tab>("talepler")
   const [selectedTalep, setSelectedTalep] = useState<Talep | null>(null)
@@ -9885,24 +10839,40 @@ export default function App() {
     setGirisYapildi(false)
     setKullaniciTuru(null)
     setKullaniciAdiState("")
+    setGmYetkiliSeviyesi("gm_yetkili_1")
     setActiveNav("filo-yonetim")
     setActiveTab("talepler")
     setView("list")
     setSelectedTalep(null)
   }
 
+  const handleGmSeviyeDegistir = (yeniSeviye: GmYetkiliSeviyesi) => {
+    const bilgi = getGmYetkiliBilgisi(yeniSeviye)
+    setGmYetkiliSeviyesi(yeniSeviye)
+    setKullaniciAdiState(bilgi.ad)
+  }
+
   if (!girisYapildi) {
     return (
       <GirisEkrani
-        onGiris={(tur, ad) => {
+        onGiris={(tur, ad, gmSeviye) => {
           setKullaniciTuru(tur)
-          setKullaniciAdiState(ad)
+          if (tur === "gm") {
+            const seviye = gmSeviye ?? "gm_yetkili_1"
+            setGmYetkiliSeviyesi(seviye)
+            setKullaniciAdiState(getGmYetkiliBilgisi(seviye).ad)
+          } else {
+            setKullaniciAdiState(ad)
+          }
           setGirisYapildi(true)
           setActiveNav("filo-yonetim")
         }}
       />
     )
   }
+
+  const aktifGmBilgi = getGmYetkiliBilgisi(gmYetkiliSeviyesi)
+  const aktifGmOnaySayisi = kullaniciTuru === "gm" ? gmBekleyenIslemSayisi(filoKayitlari, gmYetkiliSeviyesi).toplam : 0
 
   const simdi = () => {
     const now = new Date()
@@ -10209,10 +11179,21 @@ export default function App() {
           </div>
         </div>
         <div className="px-4 py-4 flex items-center gap-3 border-b border-gray-200">
-          <div className="w-9 h-9 rounded-full bg-gray-300 flex items-center justify-center text-white">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-5 0-9 2.5-9 5.5V22h18v-2.5C21 16.5 17 14 12 14z" /></svg>
+          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold text-xs shrink-0 ${
+            kullaniciTuru === "gm" ? "bg-slate-700" : "bg-gray-300"
+          }`}>
+            {kullaniciTuru === "gm"
+              ? (gmYetkiliSeviyesi === "gm_yetkili_1" ? "Y1" : gmYetkiliSeviyesi === "gm_yetkili_2" ? "Y2" : "Y3")
+              : <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-5 0-9 2.5-9 5.5V22h18v-2.5C21 16.5 17 14 12 14z" /></svg>}
           </div>
-          <span className="text-xs font-semibold text-gray-700 uppercase">{kullaniciAdi}</span>
+          <div className="min-w-0">
+            <span className="block text-xs font-semibold text-gray-800 uppercase truncate">{kullaniciAdi}</span>
+            {kullaniciTuru === "gm" && (
+              <span className="block mt-0.5 text-[11px] text-gray-500">
+                İndirim Yetkisi: %{aktifGmBilgi.minIndirim}-%{aktifGmBilgi.maxIndirim}
+              </span>
+            )}
+          </div>
         </div>
 
         <nav className="flex-1 py-2">
@@ -10271,7 +11252,37 @@ export default function App() {
           <button className="text-white/90 hover:text-white" aria-label="Menü">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" /></svg>
           </button>
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-4">
+            {kullaniciTuru === "gm" && (
+              <div className="hidden md:flex items-center gap-1 rounded-lg bg-white/10 p-0.5" title="Genel Müdürlük Yetkili Grubu">
+                {GM_YETKILI_LISTESI.map((y) => {
+                  const secili = gmYetkiliSeviyesi === y.id
+                  const sayac = gmBekleyenIslemSayisi(filoKayitlari, y.id).toplam
+                  return (
+                    <button
+                      key={y.id}
+                      type="button"
+                      onClick={() => handleGmSeviyeDegistir(y.id)}
+                      className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        secili
+                          ? "bg-white text-[#1a2c5e] font-semibold"
+                          : "text-white/80 hover:bg-white/10 hover:text-white"
+                      }`}
+                      title={`${y.ad} (${y.yetkiEtiketi})`}
+                    >
+                      <span>{y.ad}</span>
+                      {sayac > 0 && (
+                        <span className={`inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-bold ${
+                          secili ? "bg-[#1a2c5e] text-white" : "bg-white/25 text-white"
+                        }`}>
+                          {sayac}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             <button className="text-[11px] font-semibold text-white/90 border border-white/30 rounded px-2 py-0.5 hover:bg-white/10">TR</button>
             <button className="relative text-white/90 hover:text-white">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 8l9 6 9-6M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -10281,8 +11292,8 @@ export default function App() {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              {onayBekleyenSayi > 0 && (
-                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-brand-red text-[9px] font-bold flex items-center justify-center">{onayBekleyenSayi}</span>
+              {(onayBekleyenSayi + aktifGmOnaySayisi) > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-brand-red text-[9px] font-bold flex items-center justify-center">{onayBekleyenSayi + aktifGmOnaySayisi}</span>
               )}
             </button>
             <div className="flex items-center gap-2">
@@ -10329,6 +11340,7 @@ export default function App() {
             acenteMi={kullaniciTuru === "acente"}
             bolgeMi={kullaniciTuru === "bolge"}
             gmMi={kullaniciTuru === "gm"}
+            gmYetkiliSeviyesi={gmYetkiliSeviyesi}
             kayitlar={filoKayitlari}
             setKayitlar={setFiloKayitlari}
             sozlesmeler={sozlesmeler}
@@ -10338,6 +11350,7 @@ export default function App() {
         ) : activeNav === "sozlesmelerim" ? (
           <SozlesmelerimPage
             kullaniciTuru={kullaniciTuru}
+            gmYetkiliSeviyesi={gmYetkiliSeviyesi}
             sozlesmeler={sozlesmeler}
             setSozlesmeler={setSozlesmeler}
           />
