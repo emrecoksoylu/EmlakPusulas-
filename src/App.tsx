@@ -4448,6 +4448,24 @@ function yetkiliOnayiTalebiUygula(
     ekPrimBilgisi: ekPrimBilgisi ?? kayit.gmYetkiliOnay?.ekPrimBilgisi,
   }
 
+  const saat = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const tarihSaat = `${new Date().toLocaleDateString("tr-TR")} ${saat}`
+  const onayMesaji: FiloMesajKaydi = {
+    id: Date.now() + 2,
+    gonderen: gonderenBilgi.ad,
+    rol: "gm",
+    tarih: tarihSaat,
+    mesaj: [
+      `Teklif Revizyon Yetkili Onayı Talebi (%${talepEdilenIndirim} Özel İndirim)`,
+      `Sözleşmenin mevcut şartları: ${veri.sozlesmeMevcutSartlari}`,
+      `Sözleşmeye dahil kanal adedi: ${veri.kanalAdedi}`,
+      `Kanalın talebi: ${veri.kanalinTalebi}`,
+      `Yorum: ${veri.yorum}`,
+    ].join("\n"),
+    atananHedef: hedefBilgi.ad,
+    hedefRol: "gm",
+  }
+
   return {
     ...kayit,
     durum: "Yetkili Onayı Bekliyor",
@@ -4456,6 +4474,7 @@ function yetkiliOnayiTalebiUygula(
     ozelIndirim: String(talepEdilenIndirim),
     gmYetkiliOnay: yeniOnay,
     gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), yeniOnay],
+    mesajlar: [...(kayit.mesajlar ?? []), onayMesaji],
     tarihce: [
       ...(kayit.tarihce ?? []),
       {
@@ -4491,6 +4510,18 @@ function yetkiliOnayiOnaylaUygula(
     onayciAd: onayciBilgi.ad,
   }
 
+  const saat = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const tarihSaat = `${new Date().toLocaleDateString("tr-TR")} ${saat}`
+  const kararMesaji: FiloMesajKaydi = {
+    id: Date.now() + 2,
+    gonderen: onayciBilgi.ad,
+    rol: "gm",
+    tarih: tarihSaat,
+    mesaj: `Yetkili Onayı — Onaylandı (%${onay.talepEdilenIndirim} Özel İndirim).${onayciNotu ? `\nNot: ${onayciNotu}` : ""}\nTeklif, nihai onay için ${onay.ilkGonderenAd} kullanıcısına iletildi.`,
+    atananHedef: onay.ilkGonderenAd,
+    hedefRol: "gm",
+  }
+
   return {
     ...kayit,
     durum: "Onaycı Onayladı (Gönderen Onayı Bekliyor)",
@@ -4498,6 +4529,7 @@ function yetkiliOnayiOnaylaUygula(
     onayStatusu: "Onay Bekliyor",
     gmYetkiliOnay: guncelOnay,
     gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), guncelOnay],
+    mesajlar: [...(kayit.mesajlar ?? []), kararMesaji],
     tarihce: [
       ...(kayit.tarihce ?? []),
       {
@@ -4531,6 +4563,18 @@ function yetkiliOnayiReddetUygula(
     onayciAd: onayciBilgi.ad,
   }
 
+  const saat = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const tarihSaat = `${new Date().toLocaleDateString("tr-TR")} ${saat}`
+  const retMesaji: FiloMesajKaydi = {
+    id: Date.now() + 2,
+    gonderen: onayciBilgi.ad,
+    rol: "gm",
+    tarih: tarihSaat,
+    mesaj: `Yetkili Onayı — Reddedildi (%${onay.talepEdilenIndirim} Özel İndirim).${onayciNotu ? `\nGerekçe: ${onayciNotu}` : ""}`,
+    atananHedef: onay.ilkGonderenAd,
+    hedefRol: "gm",
+  }
+
   return {
     ...kayit,
     durum: "Yetkili Onayı Reddedildi",
@@ -4538,6 +4582,7 @@ function yetkiliOnayiReddetUygula(
     onayStatusu: "Reddedildi",
     gmYetkiliOnay: guncelOnay,
     gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), guncelOnay],
+    mesajlar: [...(kayit.mesajlar ?? []), retMesaji],
     tarihce: [
       ...(kayit.tarihce ?? []),
       {
@@ -4577,6 +4622,16 @@ function gonderenTeklifiOnaylaUygula(
     gonderenOnayTarihi: simdi,
   }
 
+  const saat = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+  const tarihSaat = `${new Date().toLocaleDateString("tr-TR")} ${saat}`
+  const nihaiOnayMesaji: FiloMesajKaydi = {
+    id: Date.now() + 2,
+    gonderen: gonderenBilgi.ad,
+    rol: "gm",
+    tarih: tarihSaat,
+    mesaj: `Teklif, ${onayciAd} yetkili onayı sonrası gönderen ${gonderenBilgi.ad} tarafından %${nihaiIndirim} özel indirim ile onaylandı.`,
+  }
+
   return {
     ...kayit,
     durum: "Onaylandı",
@@ -4608,6 +4663,7 @@ function gonderenTeklifiOnaylaUygula(
     ),
     gmYetkiliOnay: guncelOnay,
     gmYetkiliOnayGecmisi: [...(kayit.gmYetkiliOnayGecmisi ?? []), guncelOnay],
+    mesajlar: [...(kayit.mesajlar ?? []), nihaiOnayMesaji],
     tarihce: [
       ...(kayit.tarihce ?? []),
       {
@@ -6210,13 +6266,12 @@ function FiloUretimOlusturPage({ onBack, onSave, initialKayit, kayitModu = "norm
                       >
                         {bolgeMi ? (
                           <>
-                            <option value="acente">Acenteye Ata</option>
-                            <option value="gm">Genel Müdürlüğe Gönder</option>
+                            <option value="acente">Acenteye Gönder</option>
+                            <option value="gm">GM Onayına Gönder</option>
                           </>
                         ) : (
                           <>
                             <option value="bolge">Bölgeye Gönder</option>
-                            <option value="acente">Acenteye Gönder</option>
                           </>
                         )}
                       </select>
@@ -6631,6 +6686,11 @@ function FiloUretimGoruntulePage({
     gmMi &&
     kayit.gmYetkiliOnay?.durum === "Onaycı Onayladı" &&
     kayit.gmYetkiliOnay.ilkGonderenSeviye === gmYetkiliSeviyesi
+  const yetkiOnayindaMi = kayit.gmYetkiliOnay?.durum === "Onay Bekliyor"
+  const yetkiOnayciBenim =
+    gmMi &&
+    yetkiOnayindaMi &&
+    kayit.gmYetkiliOnay!.hedefSeviye === gmYetkiliSeviyesi
 
   const handleGmFiyatKaydet = () => {
     if (primGecersizIndirim) return
@@ -6793,6 +6853,81 @@ function FiloUretimGoruntulePage({
       <div className="min-h-10 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{value || "—"}</div>
     </div>
   )
+
+  const handleHizliGonder = (hedef: "acente" | "bolge" | "gm") => {
+    const simdi = new Date().toLocaleString("tr-TR")
+    const saat = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })
+    const tarihSaat = `${new Date().toLocaleDateString("tr-TR")} ${saat}`
+
+    const gonderenRol: "acente" | "bolge" | "gm" = gmMi ? "gm" : bolgeMi ? "bolge" : "acente"
+    const gonderenAdi = gmMi
+      ? aktifGmBilgi.ad
+      : bolgeMi
+      ? "Bölge Uzmanı"
+      : kayit.acenteAdi || "Emre Acentelik"
+
+    let yeniDurum = kayit.durum
+    let yeniAtanan = kayit.atanan || ""
+    let islemBasligi = ""
+    let aciklama = ""
+    let mesajMetni = ""
+    let tarihceTuru: "teklif" | "revizyon" = "revizyon"
+
+    if (hedef === "bolge") {
+      yeniDurum = "Bölge Değerlendirmesinde"
+      yeniAtanan = "Bölge Uzmanı"
+      islemBasligi = gmMi ? `${aktifGmBilgi.ad} Bölgeye Gönderdi` : "Acente Bölgeye Gönderdi"
+      mesajMetni = gmMi
+        ? "Teklif Bölge kullanıcısına gönderildi."
+        : "Teklif Bölge değerlendirmesine gönderildi."
+      aciklama = `${gonderenAdi} teklifi Bölge kullanıcısına (${yeniAtanan}) gönderdi.`
+      tarihceTuru = gmMi ? "revizyon" : "teklif"
+    } else if (hedef === "acente") {
+      yeniDurum = "Acente Revizyonunda"
+      yeniAtanan = kayit.acenteAdi || "Emre Acentelik"
+      islemBasligi = "Bölge Acenteye Gönderdi"
+      mesajMetni = "Teklif Acente değerlendirmesine gönderildi."
+      aciklama = `Bölge kullanıcısı teklifi Acenteye (${yeniAtanan}) gönderdi.`
+      tarihceTuru = "revizyon"
+    } else {
+      yeniDurum = "Genel Müdürlük Değerlendirmesinde"
+      yeniAtanan = "Genel Müdürlük / GM Yetkili 1"
+      islemBasligi = "Bölge GM Onayına Gönderdi"
+      mesajMetni = "Teklif Genel Müdürlük onayına gönderildi."
+      aciklama = "Bölge kullanıcısı teklifi Genel Müdürlük onayına gönderdi."
+      tarihceTuru = "teklif"
+    }
+
+    const yeniMesaj: FiloMesajKaydi = {
+      id: Date.now(),
+      gonderen: gonderenAdi,
+      rol: gonderenRol,
+      tarih: tarihSaat,
+      mesaj: mesajMetni,
+      atananHedef: yeniAtanan,
+      hedefRol: hedef,
+    }
+
+    const yeniTarihce: FiloTarihceKaydi = {
+      id: Date.now() + 1,
+      tarih: simdi,
+      islem: islemBasligi,
+      aciklama,
+      kullanici: gonderenAdi,
+      tur: tarihceTuru,
+      numara: kayit.sozlesmeNo,
+    }
+
+    onUpdate({
+      ...kayit,
+      durum: yeniDurum,
+      atanan: yeniAtanan,
+      mesajlar: [...(kayit.mesajlar || []), yeniMesaj],
+      tarihce: [...(kayit.tarihce || []), yeniTarihce],
+    })
+    setIslemBildirimi(`${mesajMetni} (Durum: ${yeniDurum})`)
+    setTimeout(() => setIslemBildirimi(null), 4500)
+  }
 
   const handleMesajVeAtama = () => {
     if (!yeniMesajMetni.trim() && yuklenenDosyalar.length === 0) return
@@ -7008,11 +7143,11 @@ function FiloUretimGoruntulePage({
             <p className="text-xs text-gray-400 mt-0.5">{kayit.sozlesmeNo} · {kayit.durum}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {onRevizyon && (
             <button
               onClick={onRevizyon}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-800 hover:bg-gray-50 transition-colors cursor-pointer"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4z" strokeLinecap="round" strokeLinejoin="round" />
@@ -7020,13 +7155,94 @@ function FiloUretimGoruntulePage({
               Revizyon Yap
             </button>
           )}
-          {akis !== "teklif" && !talepKaydiMi && (
+          {akis === "teklif" && yetkiOnayindaMi ? (
+            yetkiOnayciBenim ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (kayit.gmYetkiliOnay && kayit.gmYetkiliOnay.talepEdilenIndirim > aktifGmBilgi.maxIndirim) {
+                      setEskalasyonModu(true)
+                      setYetkiliOnayiModalAcik(true)
+                    } else {
+                      handleOnayciOnayla("")
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                >
+                  Onayla
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOnayciReddet("")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 px-4 py-2 text-xs font-semibold text-gray-700 transition-colors cursor-pointer"
+                >
+                  Reddet
+                </button>
+              </>
+            ) : (
+              <button onClick={onBack} className="rounded-lg border border-gray-200 px-3.5 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 cursor-pointer">Kapat</button>
+            )
+          ) : (
             <>
-              <button onClick={onSozlesmeEki} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Sözleşme Eki</button>
-              <button onClick={() => setIslemTipi("yenileme")} className="rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-700 hover:bg-purple-100">Sözleşme Yenileme</button>
+              {akis === "teklif" && (
+                <>
+                  {gonderenSonOnayiHazir && (
+                    <button
+                      type="button"
+                      onClick={handleGonderenSonOnay}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                    >
+                      Teklifi Onayla (%{kayit.gmYetkiliOnay?.talepEdilenIndirim})
+                    </button>
+                  )}
+                  {acenteMi && (
+                    <button
+                      type="button"
+                      onClick={() => handleHizliGonder("bolge")}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                    >
+                      Bölgeye Gönder
+                    </button>
+                  )}
+                  {bolgeMi && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleHizliGonder("acente")}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 px-3.5 py-2 text-xs font-semibold text-gray-800 transition-colors cursor-pointer"
+                      >
+                        Acenteye Gönder
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleHizliGonder("gm")}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#1a2c5e] hover:bg-[#14214a] px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        GM Onayına Gönder
+                      </button>
+                    </>
+                  )}
+                  {gmMi && (
+                    <button
+                      type="button"
+                      onClick={() => handleHizliGonder("bolge")}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 px-3.5 py-2 text-xs font-semibold text-gray-800 transition-colors cursor-pointer"
+                    >
+                      Bölgeye Gönder
+                    </button>
+                  )}
+                </>
+              )}
+              {akis !== "teklif" && !talepKaydiMi && (
+                <>
+                  <button onClick={onSozlesmeEki} className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Sözleşme Eki</button>
+                  <button onClick={() => setIslemTipi("yenileme")} className="rounded-lg border border-purple-200 bg-purple-50 px-4 py-2 text-sm font-semibold text-purple-700 hover:bg-purple-100">Sözleşme Yenileme</button>
+                </>
+              )}
+              <button onClick={onBack} className="rounded-lg border border-gray-200 px-3.5 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-50 cursor-pointer">Kapat</button>
             </>
           )}
-          <button onClick={onBack} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">Kapat</button>
         </div>
       </div>
 
@@ -7074,6 +7290,13 @@ function FiloUretimGoruntulePage({
               <span className="inline-flex items-center gap-1.5">
                 {id === "filo360" && <span>🌐</span>}
                 {label}
+                {id === "mesajlasma" && (kayit.mesajlar?.length ?? 0) > 0 && (
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
+                    guvenliAktifSekme === id ? "bg-white/20 text-white" : "bg-gray-100 text-gray-600"
+                  }`}>
+                    {kayit.mesajlar!.length}
+                  </span>
+                )}
                 {id === "filo360" && (
                   <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider ${
                     guvenliAktifSekme === id ? "bg-white/20 text-white" : "bg-purple-100 text-purple-800"
@@ -7776,14 +7999,13 @@ function FiloUretimGoruntulePage({
                     >
                       {simuleRol === "bolge" ? (
                         <>
-                          <option value="acente">Acenteye Ata</option>
-                          <option value="gm">Genel Müdürlüğe Gönder</option>
+                          <option value="acente">Acenteye Gönder</option>
+                          <option value="gm">GM Onayına Gönder</option>
                           <option value="not">Sadece Mesaj Ekle</option>
                         </>
                       ) : simuleRol === "gm" ? (
                         <>
                           <option value="bolge">Bölgeye Gönder</option>
-                          <option value="acente">Acenteye Gönder</option>
                           <option value="not">Sadece Mesaj Ekle</option>
                         </>
                       ) : (
@@ -9539,7 +9761,7 @@ function FiloUretimPage({
             kayitlar={kayitlar}
             aktifGmSeviye={gmYetkiliSeviyesi}
             onTeklifiAc={(kayit) => {
-              setVarsayilanGoruntulemeSekmesi("prim")
+              setVarsayilanGoruntulemeSekmesi(kayit.gmYetkiliOnay?.durum === "Onay Bekliyor" ? "mesajlasma" : "prim")
               setGoruntulenenKayit(kayit)
             }}
             onOnayciOnayla={(kayit, not) => {
@@ -9736,11 +9958,7 @@ function FiloUretimPage({
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.5" /></svg>
               </button>
               {bolgeMi && secili?.durum === BOLGE && (
-                <>
-                  <button onClick={() => statuDegistir("Acente Revizyonunda")} className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-700 hover:bg-orange-100">Acenteye Gönder</button>
-                  <button onClick={() => statuDegistir(GM)} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">GM'ye Gönder</button>
-                  <button onClick={() => statuDegistir("Reddedildi")} className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100">Reddet</button>
-                </>
+                <button onClick={() => statuDegistir("Reddedildi")} className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100">Reddet</button>
               )}
               {secili?.durum === GM && (
                 <>
@@ -9791,7 +10009,7 @@ function FiloUretimPage({
               )}
               {gmMi && secili?.gmYetkiliOnay?.durum === "Onay Bekliyor" && secili.gmYetkiliOnay.hedefSeviye === gmYetkiliSeviyesi && (
                 <button
-                  onClick={() => goruntulemeyiAc("prim")}
+                  onClick={() => goruntulemeyiAc("mesajlasma")}
                   className="rounded-lg border border-slate-300 bg-white hover:bg-gray-50 px-3 py-2 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
                 >
                   Yetkili Onayını İncele (%{secili.gmYetkiliOnay.talepEdilenIndirim})
