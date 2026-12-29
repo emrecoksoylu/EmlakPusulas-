@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from "react"
 import { tramerVerileri, type TramerKayit } from "./tramerData"
 import {
   GM_YETKILI_LISTESI,
-  GmYetkiliOnayBanner,
-  GmYetkiliOnayKuyrugu,
   YetkiliOnayiModal,
   getGmYetkiliBilgisi,
   gmBekleyenIslemSayisi,
@@ -7254,20 +7252,6 @@ function FiloUretimGoruntulePage({
           </div>
         )}
 
-        {gmMi && kayit.gmYetkiliOnay && (
-          <GmYetkiliOnayBanner
-            onay={kayit.gmYetkiliOnay}
-            aktifGmSeviye={gmYetkiliSeviyesi}
-            onOnayciOnayla={handleOnayciOnayla}
-            onOnayciReddet={handleOnayciReddet}
-            onUstYetkiliyeIlet={() => {
-              setEskalasyonModu(true)
-              setYetkiliOnayiModalAcik(true)
-            }}
-            onGonderenTeklifiOnayla={handleGonderenSonOnay}
-          />
-        )}
-
         <div className={`grid overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm ${
           talepKaydiMi && isTeklifAkisi
             ? (filo360Goster ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")
@@ -9342,11 +9326,9 @@ function FiloUretimPage({
   const [filtreler, setFiltreler] = useState(bosFiloFiltreleri)
   const [uygulananFiltreler, setUygulananFiltreler] = useState(bosFiloFiltreleri)
   const [secilenler, setSecilenler] = useState<Set<number>>(new Set())
-  const [aktifHavuz, setAktifHavuz] = useState<"yeni" | "teklifler" | "yetkili-onaylari" | "hepsi">("yeni")
+  const [aktifHavuz, setAktifHavuz] = useState<"yeni" | "teklifler" | "hepsi">("yeni")
 
   const aktifGmBilgi = getGmYetkiliBilgisi(gmYetkiliSeviyesi)
-  const onaySayaclari = gmBekleyenIslemSayisi(kayitlar, gmYetkiliSeviyesi)
-  const yetkiliOnayliToplam = kayitlar.filter((k) => Boolean(k.gmYetkiliOnay)).length
 
   useEffect(() => {
     if (!yeniMenuAcik) return
@@ -9616,9 +9598,9 @@ function FiloUretimPage({
   return (
     <main className="flex-1 overflow-y-auto bg-gray-50 px-6 py-5">
       <div className="space-y-4">
-        {/* SADECE GENEL MÜDÜRLÜK KULLANICILARI İÇİN TEKLİF & YETKİLİ ONAY HAVUZLARI */}
+        {/* SADECE GENEL MÜDÜRLÜK KULLANICILARI İÇİN 2 AYRI TEKLİF HAVUZU */}
         {gmMi && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {/* 1. Havuz: Yeni Teklifler Havuzu */}
             <button
               type="button"
@@ -9679,45 +9661,7 @@ function FiloUretimPage({
               </div>
             </button>
 
-            {/* 3. Havuz: GM Yetkili Onayları */}
-            <button
-              type="button"
-              onClick={() => setAktifHavuz("yetkili-onaylari")}
-              className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer relative ${
-                aktifHavuz === "yetkili-onaylari"
-                  ? "border-slate-800 bg-slate-50 shadow-2xs"
-                  : "border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/50"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800 text-white text-xs font-semibold shrink-0">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </span>
-                  <div>
-                    <h3 className="text-xs font-bold text-gray-900">Yetkili Onayları</h3>
-                    <p className="text-[10px] text-gray-500">
-                      {onaySayaclari.onayimBekleyen > 0
-                        ? `${onaySayaclari.onayimBekleyen} onayınızı bekliyor`
-                        : onaySayaclari.sonOnayimBekleyen > 0
-                        ? `${onaySayaclari.sonOnayimBekleyen} son onayınız hazır`
-                        : `${aktifGmBilgi.ad} (Limit: %${aktifGmBilgi.maxIndirim})`}
-                    </p>
-                  </div>
-                </div>
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                  onaySayaclari.toplam > 0
-                    ? "bg-slate-900 text-white"
-                    : "bg-gray-100 text-gray-700"
-                }`}>
-                  {onaySayaclari.toplam > 0 ? onaySayaclari.toplam : yetkiliOnayliToplam}
-                </span>
-              </div>
-            </button>
-
-            {/* 4. Tümü (Hızlı Filtre) */}
+            {/* 3. Tümü (Hızlı Filtre) */}
             <button
               type="button"
               onClick={() => setAktifHavuz("hepsi")}
@@ -9755,37 +9699,6 @@ function FiloUretimPage({
             <button type="button" onClick={() => setOnayBildirimi(null)} className="text-gray-400 hover:text-gray-700">✕</button>
           </div>
         )}
-
-        {gmMi && aktifHavuz === "yetkili-onaylari" ? (
-          <GmYetkiliOnayKuyrugu
-            kayitlar={kayitlar}
-            aktifGmSeviye={gmYetkiliSeviyesi}
-            onTeklifiAc={(kayit) => {
-              setVarsayilanGoruntulemeSekmesi(kayit.gmYetkiliOnay?.durum === "Onay Bekliyor" ? "mesajlasma" : "prim")
-              setGoruntulenenKayit(kayit)
-            }}
-            onOnayciOnayla={(kayit, not) => {
-              const guncel = yetkiliOnayiOnaylaUygula(kayit, gmYetkiliSeviyesi, not)
-              kayitGuncelle(guncel)
-              bildir(`Talep onaylandı! Teklif, son onayı vermesi için gönderen (${guncel.gmYetkiliOnay?.ilkGonderenAd}) kullanıcısına iletildi.`)
-            }}
-            onOnayciReddet={(kayit, not) => {
-              const guncel = yetkiliOnayiReddetUygula(kayit, gmYetkiliSeviyesi, not)
-              kayitGuncelle(guncel)
-              bildir(`Yetkili onay talebi reddedildi ve ${guncel.gmYetkiliOnay?.ilkGonderenAd} kullanıcısına bildirildi.`)
-            }}
-            onUstYetkiliyeIlet={(kayit) => {
-              if (!kayit.gmYetkiliOnay) return
-              setYetkiliOnayiModalKayit({ kayit, oran: kayit.gmYetkiliOnay.talepEdilenIndirim, eskalasyon: true })
-            }}
-            onGonderenTeklifiOnayla={(kayit) => {
-              const guncel = gonderenTeklifiOnaylaUygula(kayit, gmYetkiliSeviyesi)
-              kayitGuncelle(guncel)
-              bildir(`Teklif, ${aktifGmBilgi.ad} tarafından %${guncel.ozelIndirim} özel indirim ile onaylandı ve Teklif Çıktısı oluşturuldu!`)
-            }}
-          />
-        ) : (
-        <>
 
         <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
           <button
@@ -10195,8 +10108,6 @@ function FiloUretimPage({
             <span>{secilenler.size} kayıt seçildi</span>
           </div>
         </section>
-        </>
-        )}
       </div>
 
       {sozlesmeModalKayit && (
